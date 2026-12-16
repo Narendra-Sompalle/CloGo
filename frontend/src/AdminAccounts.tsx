@@ -79,12 +79,12 @@ export default function AdminAccounts({ currentUserId }: { currentUserId: string
   }
 
   return <>
-    <div className="admin-heading"><h1>Administrators</h1></div>
     {error && <div className="admin-alert error" role="alert">{error}</div>}
     {success && <div className="admin-alert success" role="status">{success}</div>}
     <section className="admin-panel">
-      <h2>Add an administrator</h2>
-      <p>We’ll email the new admin a one-time link to set their password. The temporary password also works for first-time sign-in.</p>
+      <div className="admin-panel-heading">
+        <div><h2>Add an administrator</h2><p>We’ll email the new admin a one-time link to set their password. The temporary password also works for first-time sign-in.</p></div>
+      </div>
       <form className="admin-form admin-account-form" onSubmit={createAccount} autoComplete="off">
         <label>Display name (optional)
           <input value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={100} disabled={busy}/>
@@ -102,7 +102,7 @@ export default function AdminAccounts({ currentUserId }: { currentUserId: string
       </form>
     </section>
     <section className="admin-panel" aria-busy={busy}>
-      <div className="admin-accounts-list-heading">
+      <div className="admin-panel-heading">
         <h2>Administrator access</h2>
         <button type="button" className="admin-refresh" disabled={busy} onClick={() => void loadAccounts()}>Refresh</button>
       </div>

@@ -5,7 +5,7 @@ from sqlalchemy import select, not_, exists
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app import models as m
-from app.services.topic_access import graded_topic_ids, require_topic_unlocked
+from app.services.topic_access import last_lesson_topics, mastered_attempts_by_topic, mastery_evidence, require_topic_unlocked
 from app.core.config import settings
 from app.database.session import get_db
 from app.schemas import ActivityEventIn, LearnerCreate, LearnerOut, ProgressUpdate
@@ -482,12 +482,25 @@ def get_progress(
             m.LearnerPath.learner_id == learner_id, m.LearnerPath.is_active.is_(True)
         )
     )
-    graded = graded_topic_ids(db, learner_id)
+    graded, concept_mastery = mastery_evidence(db, learner_id)
+    concept_paths = set(db.scalars(select(m.PathTopic.path_id).where(
+        m.PathTopic.lesson_title.is_not(None), m.PathTopic.concept_title.is_not(None),
+    ).distinct()))
+    read_query = select(m.LearningActivity.path_id, m.LearningActivity.topic_id).where(
+        m.LearningActivity.learner_id == learner_id, m.LearningActivity.event_type == "topic_read",
+    )
+    if path_id:
+        read_query = read_query.where(m.LearningActivity.path_id == path_id)
     return {
         "active_path_id": active,
+        "read_topics": [f"{path}:{topic}" for path, topic in db.execute(read_query) if path and topic],
+        "last_lesson_topics": last_lesson_topics(db, learner_id, path_id),
         "topic_status": {
             f"{x.path_id}:{x.topic_id}": (
-                "mastered" if x.topic_id in graded and x.status != "not_started"
+                "mastered" if (
+                    (x.path_id, x.topic_id) in concept_mastery or
+                    (x.path_id not in concept_paths and x.topic_id in graded)
+                ) and x.status != "not_started"
                 else "learning" if x.status == "mastered" else x.status
             )
             for x in db.scalars(q)
@@ -528,7 +541,7 @@ def update_progress(
         raise HTTPException(404, "Topic is not part of the requested learning path")
     if payload.status != "not_started":
         require_topic_unlocked(db, learner_id, path_id, topic_id)
-    passed = topic_id in graded_topic_ids(db, learner_id)
+    passed = topic_id in mastered_attempts_by_topic(db, learner_id, path_id)
     if payload.status == "mastered" and not passed:
         raise HTTPException(409, "Pass this topic's quiz to complete this stop.")
     enrollment = db.get(m.LearnerPath, (learner_id, path_id))
@@ -566,6 +579,28 @@ def update_progress(
         )
     db.commit()
     return {"path_id": path_id, "topic_id": topic_id, "status": status}
+
+
+@router.put("/api/v1/learners/{learner_id}/progress/{path_id}/{topic_id}/read", tags=["progress"])
+def mark_topic_read(learner_id: uuid.UUID, path_id: str, topic_id: str, db: Session = Depends(get_db)):
+    write_enabled()
+    learner_or_404(db, learner_id)
+    require_topic_unlocked(db, learner_id, path_id, topic_id)
+    event_id = uuid.uuid5(learner_id, f"topic-read:{len(path_id)}:{path_id}:{topic_id}")
+    lookup = select(m.LearningActivity.id).where(
+        m.LearningActivity.learner_id == learner_id, m.LearningActivity.event_id == event_id,
+    )
+    if db.scalar(lookup) is None:
+        topic = db.get(m.Topic, topic_id)
+        db.add(m.LearningActivity(learner_id=learner_id, path_id=path_id, topic_id=topic_id,
+            event_id=event_id, event_type="topic_read", label=f"Read {topic.title}", occurred_at=datetime.now(timezone.utc)))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            if db.scalar(lookup) is None:
+                raise
+    return {"read": True}
 
 
 @router.get("/api/v1/learners/{learner_id}/saved-topics", tags=["progress"], response_model=list[SavedTopicResponse])
@@ -609,7 +644,7 @@ def activity(
         raise HTTPException(422, "from_date must be on or before to_date")
     tz_offset = timedelta(minutes=timezone_offset_minutes)
     query = select(m.LearningActivity).where(
-        m.LearningActivity.learner_id == learner_id
+        m.LearningActivity.learner_id == learner_id, m.LearningActivity.event_type != "topic_opened"
     )
     if from_date:
         start_utc = datetime.combine(from_date, time.min, timezone.utc) - tz_offset
@@ -747,6 +782,7 @@ def _weekly_streak(
     timestamps = db.scalars(
         select(m.LearningActivity.occurred_at).where(
             m.LearningActivity.learner_id == learner_id,
+            m.LearningActivity.event_type != "topic_opened",
         )
     ).all()
     active_dates = {(stamp + offset).date() for stamp in timestamps}
@@ -890,7 +926,7 @@ def dashboard(
             m.CertificationPath,
             m.CertificationPath.id == m.LearningActivity.path_id,
         )
-        .where(m.LearningActivity.learner_id == learner_id)
+        .where(m.LearningActivity.learner_id == learner_id, m.LearningActivity.event_type != "topic_opened")
         .order_by(m.LearningActivity.occurred_at.desc())
         .limit(activity_limit)
     ).all()

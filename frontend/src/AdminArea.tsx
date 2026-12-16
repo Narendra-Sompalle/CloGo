@@ -1,19 +1,22 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Zap, FileArchive, GraduationCap, LayoutDashboard, LogOut, Map as MapIcon, MessagesSquare, Plus, RefreshCw, ShieldCheck, SlidersHorizontal } from 'lucide-react'
-import { api, ApiError, type AccountUser, type ApiRecord, type PaymentPlan } from './api'
+import { ArrowLeft, BookOpen, Zap, FileArchive, GraduationCap, ImagePlus, LayoutDashboard, LogOut, Map as MapIcon, MessagesSquare, Plus, RefreshCw, ShieldCheck, SlidersHorizontal, X } from 'lucide-react'
+import { api, ApiError, type AccountUser, type AdminOverview, type ApiRecord, type PaymentPlan } from './api'
 import { buildCertificateOnboardingMetadata, isPracticeQuestionReadyForBank, validateLessonQuizQuestions } from './onboardingPayload'
 import { safeLessonPreviewDocument } from './safeHtml'
 import AdminExamPreview from './AdminExamPreview'
+import AdminDumpOverview from './AdminDumpOverview'
+import AdminDashboard from './AdminDashboard'
+import AdminExamDumpEditor, { type ExamDumpEditorHandle } from './AdminExamDumpEditor'
+import { blankDumpPricing, DumpPricingFields, parseDumpPricing, type DumpSettings } from './dumpPricing'
 import AdminCoinRewards from './AdminCoinRewards'
 import AdminCertificationRoadmaps from './AdminCertificationRoadmaps'
 import AdminAccounts from './AdminAccounts'
 import { DiscussionModeration } from './Discussions'
 import './admin.css'
-import './admin-dashboard.css'
 
 type Section = 'dashboard' | 'certifications' | 'roadmaps' | 'courses' | 'blogs' | 'quizzes' | 'exams' | 'rewards' | 'discussions' | 'billing' | 'administrators'
 type Data = { providers: ApiRecord[]; paths: ApiRecord[]; topics: ApiRecord[]; journeys: ApiRecord[]; credentials: ApiRecord[]; onboardedCertificates: ApiRecord[]; exams: ApiRecord[]; quizzes: ApiRecord[]; blogs: ApiRecord[] }
-type LessonSourceDraft = { topic_id?: string; topic_title: string; title: string; slug: string; file: File | null; duration_minutes: number; summary: string }
+type LessonSourceDraft = { topic_id?: string; topic_title: string; lesson: string; concept: string; title: string; slug: string; file: File | null; savedFile?: File; duration_minutes: number; summary: string }
 type QuizQuestionDraft = { question_id?: string; topic_title: string; quiz_id: string; prompt: string; concept: string; explanation: string; options: string[]; answer: number }
 type PracticeQuestionDraft = { question_id?: string; prompt: string; concept: string; domain: string; difficulty: string; question_type: string; options: string[]; answers: number[]; topic_title: string; source_page: string; source_question_number?: number; instructions?: string | null; note?: string | null; explanation?: string | null; content?: ApiRecord; question_html?: string; answer_key?: ApiRecord; answer_key_text?: string; needs_manual_review?: boolean; review_note?: string | null; source_json?: ApiRecord }
 type CertificationDraft = { id: string; provider_id: string; journey_step_id: string; name: string; exam_code: string; level: string; area: string; url: string; prerequisite_id: string; path_id: string; learning_topics: LessonSourceDraft[]; quiz_questions: QuizQuestionDraft[]; exam_id: string; question_set_id?: string; practice_version?: number; replace_related_content?: boolean; exam_questions: PracticeQuestionDraft[] }
@@ -51,14 +54,14 @@ const notifyContentUpdated = () => {
   window.dispatchEvent(new Event('cloudpath:content-updated'))
   try { localStorage.setItem('cloudpath:content-updated', String(Date.now())) } catch { /* Same-tab refresh still works when storage is unavailable. */ }
 }
-const sections: { id: Section; label: string; icon: typeof BookOpen }[] = [
-  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-  { id: 'certifications', label: 'Certifications', icon: GraduationCap },
-  { id: 'roadmaps', label: 'Certification roadmaps', icon: MapIcon },
-  { id: 'rewards', label: 'XP rewards & vouchers', icon: Zap },
-  { id: 'billing', label: 'Subscription pricing', icon: ShieldCheck },
-  { id: 'discussions', label: 'Discussion reports', icon: MessagesSquare },
-  { id: 'administrators', label: 'Administrators', icon: ShieldCheck },
+const sections: { id: Section; label: string; description: string; icon: typeof BookOpen }[] = [
+  { id: 'dashboard', label: 'Overview', description: 'Track learner registrations, published content, and pending admin work.', icon: LayoutDashboard },
+  { id: 'certifications', label: 'Certifications', description: 'Onboard certificate content and manage published courses.', icon: GraduationCap },
+  { id: 'roadmaps', label: 'Certification roadmaps', description: 'Manage the roadmaps that learners see on the Certifications page.', icon: MapIcon },
+  { id: 'rewards', label: 'XP rewards & vouchers', description: 'Manage voucher stock and track the rewards learners receive as they level up.', icon: Zap },
+  { id: 'billing', label: 'Subscription pricing', description: 'Set the monthly and yearly Premium prices for new checkouts.', icon: ShieldCheck },
+  { id: 'discussions', label: 'Discussion reports', description: 'Review community reports and decide which posts should stay visible.', icon: MessagesSquare },
+  { id: 'administrators', label: 'Administrators', description: 'Invite administrators and manage their workspace access.', icon: ShieldCheck },
 ]
 
 function SubscriptionPricing() {
@@ -80,7 +83,22 @@ function SubscriptionPricing() {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save this price.') }
     finally { setBusyCode('') }
   }
-  return <><div className="admin-heading"><div><span>BILLING</span><h1>Subscription pricing</h1></div></div><section className="admin-panel"><h2>Premium plans</h2><p>Prices are stored in the database and used by the backend as the checkout source of truth. Enter the customer price in rupees; the server converts it to paise.</p>{error&&<div className="admin-alert error" role="alert">{error}</div>}{success&&<div className="admin-alert success" role="status">{success}</div>}<div className="admin-form">{plans.map(plan=><div key={plan.code} className="admin-form-row"><label>{plan.name} plan · billed every {plan.interval_months===1?'month':'12 months'}<input type="number" min="1" max="100000" step="0.01" value={values[plan.code]??''} onChange={event=>setValues(current=>({...current,[plan.code]:event.target.value}))} placeholder="Price in INR"/></label><button type="button" className="admin-primary" disabled={busyCode===plan.code} onClick={()=>void save(plan)}>{busyCode===plan.code?'Saving…':'Save price'}</button></div>)}</div><p className="admin-note">New prices apply to new checkouts. Existing subscriptions keep their saved billing terms. Checkout remains unavailable until a plan price is set.</p></section></>
+  return <section className="admin-panel">
+    <div className="admin-panel-heading"><div><h2>Premium plans</h2><p>Enter the customer price in rupees.</p></div></div>
+    {error && <div className="admin-alert error" role="alert">{error}</div>}
+    {success && <div className="admin-alert success" role="status">{success}</div>}
+    <div className="admin-price-plans">
+      {plans.map(plan => <form key={plan.code} className="admin-form admin-price-plan" onSubmit={event => { event.preventDefault(); void save(plan) }}>
+        <h3>{plan.name} plan</h3>
+        <p>Billed every {plan.interval_months === 1 ? 'month' : `${plan.interval_months} months`}</p>
+        <div className="admin-price-controls">
+          <label>Price in INR<input required type="number" min="0.01" max="100000" step="0.01" value={values[plan.code] ?? ''} onChange={event => setValues(current => ({ ...current, [plan.code]: event.target.value }))} placeholder="0.00"/></label>
+          <button className="admin-primary" disabled={busyCode === plan.code}>{busyCode === plan.code ? 'Saving…' : 'Save price'}</button>
+        </div>
+      </form>)}
+    </div>
+    <p className="admin-note">Each plan needs a price before learners can subscribe. Existing subscriptions keep their saved billing terms.</p>
+  </section>
 }
 
 export default function AdminArea({ user, onLogout, onLearner }: { user: AccountUser; onLogout: () => void; onLearner: () => void }) {
@@ -89,6 +107,10 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
   const [data, setData] = useState<Data>(initial)
   const [busy, setBusy] = useState(false)
   const [adminDataLoaded, setAdminDataLoaded] = useState(false)
+  const [overview, setOverview] = useState<AdminOverview | null>(null)
+  const [overviewLoading, setOverviewLoading] = useState(true)
+  const [overviewError, setOverviewError] = useState('')
+  const [overviewRefresh, setOverviewRefresh] = useState(0)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [denied, setDenied] = useState(false)
@@ -107,7 +129,7 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
   const reload = async () => {
     setBusy(true); setError('')
     try {
-      const [catalog, providersResponse, pathsResponse, journeys, exams, quizzes, blogs, onboardedCertificates] = await Promise.all([api.catalog().catch(() => ({ providers: [], paths: [] })), api.providers().catch(() => []), api.adminPaths(), api.journeys(), api.exams(), api.quizzes(), api.blogs(), api.onboardedCertificates().catch(() => [])])
+      const [catalog, providersResponse, pathsResponse, journeys, exams, quizzes, blogs, onboardedCertificates] = await Promise.all([api.catalog().catch(() => ({ providers: [], paths: [] })), api.providers().catch(() => []), api.adminPaths(), api.adminJourneys(), api.exams(), api.quizzes(), api.blogs(), api.onboardedCertificates().catch(() => [])])
       const questionGroups = await Promise.all(list(quizzes).map(async quiz => { const detail = await api.quiz(idOf(quiz)).catch(() => quiz); return list(detail.questions).map(q => ({ ...q, quiz_id: idOf(quiz) })) }))
       setQuizQuestions(questionGroups.flat())
       const providers = list(providersResponse).length ? list(providersResponse) : list(catalog.providers)
@@ -126,11 +148,31 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
         })),
       ))
       setData({ providers: providerRows, paths, topics, journeys: list(journeys), credentials, onboardedCertificates: list(onboardedCertificates), exams: list(exams), quizzes: list(quizzes), blogs: list(blogs) })
+      setAdminDataLoaded(true)
     } catch (reason) { if (reason instanceof ApiError && reason.status === 403) { setDenied(true); setError('Access denied. Your administrator permissions may have changed.') } else setError(reason instanceof Error ? reason.message : 'Could not load admin data.') }
-    finally { setBusy(false); setAdminDataLoaded(true) }
+    finally { setBusy(false) }
   }
-  useEffect(() => { void reload() }, [])
+  const needsCatalog = ['certifications', 'roadmaps', 'courses', 'blogs', 'quizzes', 'exams'].includes(section)
+  useEffect(() => { if (needsCatalog) void reload() }, [needsCatalog])
+  useEffect(() => {
+    if (section !== 'dashboard') return
+    const controller = new AbortController()
+    const { signal } = controller
+    setOverviewLoading(true)
+    setOverviewError('')
+    void api.adminOverview(signal).then(summary => {
+      if (!signal.aborted) setOverview(summary)
+    }).catch(reason => {
+      if (signal.aborted) return
+      if (reason instanceof ApiError && reason.status === 403) setDenied(true)
+      else setOverviewError('Could not load dashboard statistics. Refresh the overview to try again.')
+    }).finally(() => {
+      if (!signal.aborted) setOverviewLoading(false)
+    })
+    return () => controller.abort()
+  }, [section, overviewRefresh])
   useEffect(() => { if (!sections.some(item => item.id === section)) setSection('dashboard') }, [section])
+  useEffect(() => { window.scrollTo(0, 0) }, [section])
   const run = async (work: () => Promise<unknown>, message: string, keepEditor = false, afterSuccess?: () => void) => { setBusy(true); setError(''); setSuccess(''); try { await work(); setSuccess(message); if (!keepEditor) setEditor(''); afterSuccess?.(); await reload(); notifyContentUpdated() } catch (reason) { if (reason instanceof ApiError && reason.status === 403) { setDenied(true); setError('Access denied. Your administrator permissions may have changed.') } else setError(reason instanceof Error ? reason.message : 'The change could not be saved.') } finally { setBusy(false) } }
   const saveCertification = async (credentialId: string | null, metadata: ApiRecord, htmlFiles: { file_part: string; file: File }[], idempotencyKey: string) => {
     setBusy(true); setError(''); setSuccess('')
@@ -146,7 +188,9 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
         delete submission.new_provider_name
       }
       const response = await api.onboardCertificate(credentialId, submission, htmlFiles, idempotencyKey)
-      setSuccess('Certificate published. Its learning path, lessons, topic quizzes, and practice exam are now available to learners.')
+      setSuccess(metadata.dump_only
+        ? 'Dump published. It is now available in Practice Tests.'
+        : 'Certificate published. Its learning path, lessons, topic quizzes, and practice exam are now available to learners.')
       await reload()
       notifyContentUpdated()
       setCredentialForm(blankCredentialForm())
@@ -211,23 +255,48 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
       else setError(reason instanceof Error ? reason.message : 'Could not remove the certificate and its related content.')
     } finally { setBusy(false) }
   }
-  const counts = useMemo(() => [data.credentials.length, data.paths.length, data.topics.length, data.blogs.length, data.quizzes.length, data.exams.length, data.journeys.length], [data])
   const unlinkedPaths = data.paths.filter(path => list(path.credentials).length === 0)
   const providerNameById = new Map(data.providers.map(provider => [idOf(provider), String(provider.name ?? provider.display_name ?? titleOf(provider))]))
+  const activeSection = sections.find(item => item.id === section) ?? sections[0]
+  const SectionIcon = activeSection.icon
   if (denied) return <main className="admin-denied"><ShieldCheck size={40}/><h1>Access denied</h1><p>Your account cannot access the admin area. The backend denied this request.</p><button onClick={onLearner}>Return to learner experience</button></main>
   return <div className="admin-shell">
     <aside className="admin-sidebar"><div className="admin-brand"><span><BookOpen size={19}/></span><b>Cloud Learning</b><small>ADMIN</small></div><div className="admin-nav-label">WORKSPACE</div><nav aria-label="Admin sections">{sections.map(item => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} title={item.label} className={section === item.id ? 'active' : ''} onClick={() => { setSection(item.id); setEditor(''); setError('') }}><item.icon size={17}/><span>{item.label}</span></button>)}</nav><div className="admin-user"><div className="admin-user-identity"><span className="admin-user-avatar">{(user.display_name || user.email || 'A').slice(0, 1).toUpperCase()}</span><span><b>{user.display_name || 'Administrator'}</b><small>{user.email}</small></span></div><button onClick={onLearner}><ArrowLeft size={16}/> Learner view</button><button onClick={() => void onLogout()}><LogOut size={16}/> Log out</button></div></aside>
     <main className="admin-main">
-      {!adminDataLoaded && <div className="admin-alert" role="status">Loading certificates and learning content…</div>}
-      {error && <div className="admin-alert error" role="alert">{error}</div>}{success && <div className="admin-alert success" role="status">{success}</div>}
-      {section === 'administrators' ? <AdminAccounts currentUserId={user.id}/> : section === 'billing' ? <SubscriptionPricing/> : section === 'discussions' ? <DiscussionModeration/> : section === 'rewards' ? <AdminCoinRewards/> : section === 'dashboard' ? <><div className="admin-welcome"><div><span>CONTENT OPERATIONS</span><h1>Admin dashboard</h1><p>Manage Cloud Learning content and authorized practice material.</p></div><button className="admin-welcome-refresh" onClick={() => void reload()} disabled={busy}><RefreshCw size={16}/> Refresh overview</button></div><div className="admin-metrics admin-dashboard-metrics">{['Credential records','Course paths','Path topic links','Blogs','Quizzes','Exam catalogs','Certification roadmaps'].map((label, i) => <article key={label}><span>{label}</span><b>{adminDataLoaded ? counts[i] : '—'}</b></article>)}</div><section className="admin-panel admin-catalog-overview"><div className="admin-catalog-overview-heading"><div><h2>Catalog overview</h2><p>Providers and certification roadmaps currently available in the catalog.</p></div><button type="button" onClick={() => setSection('roadmaps')}>Manage roadmaps <ArrowRight size={15}/></button></div><div className="admin-catalog-overview-grid"><article className="admin-catalog-provider-group"><div className="admin-catalog-group-heading"><b>Certification providers</b><span>{data.providers.length}</span></div>{data.providers.length ? <div className="admin-list">{data.providers.map((provider,index)=><span key={idOf(provider)||index}>{titleOf(provider)}</span>)}</div> : <p>No certification providers are in the catalog yet.</p>}</article><article className="admin-catalog-roadmap-group"><div className="admin-catalog-group-heading"><b>Published roadmaps</b><span>{data.journeys.length}</span></div>{data.journeys.length ? <div className="admin-catalog-roadmap-list">{data.journeys.slice(0,8).map((journey,index)=><div key={idOf(journey)||index}><b>{titleOf(journey)}</b><small>{providerNameById.get(String(journey.provider_id??''))??'Certification provider'} · {journey.area??journey.role??'Certification pathway'}</small></div>)}</div> : <p>No certification roadmaps are available yet.</p>}{data.journeys.length>8&&<button type="button" className="admin-catalog-view-more" onClick={()=>setSection('roadmaps')}>View all {data.journeys.length} roadmaps <ArrowRight size={14}/></button>}</article></div></section></> : section === 'roadmaps' ? <AdminCertificationRoadmaps providers={data.providers} journeys={data.journeys} onChanged={() => void reload()}/> : <>
-        <div className={`admin-heading${section === 'certifications' ? ' admin-heading-certifications' : ''}`}><div><span>CONTENT MANAGEMENT</span><h1>{sections.find(item => item.id === section)?.label}</h1></div>{section !== 'certifications' && <button className="admin-primary" onClick={() => { const type = section === 'courses' ? 'path' : section === 'blogs' ? 'blog' : section === 'exams' ? 'exam' : ''; if (type) { setEditor(type); setJson('{}') } }}><Plus size={16}/> New item</button>}</div>
+      <header className="admin-section-header">
+        <div className="admin-section-icon"><SectionIcon size={24} aria-hidden="true"/></div>
+        <div className="admin-section-copy">
+          <h1>{section === 'dashboard' ? 'Admin dashboard' : activeSection.label}</h1>
+          <p>{activeSection.description}</p>
+        </div>
+        {section === 'dashboard' && <button type="button" className="admin-refresh" onClick={() => setOverviewRefresh(value => value + 1)} disabled={overviewLoading}><RefreshCw size={16}/>{overviewLoading ? 'Refreshing…' : 'Refresh overview'}</button>}
+        {section === 'roadmaps' && <div className="admin-section-count"><strong>{adminDataLoaded ? data.journeys.length : '—'}</strong><span>Saved roadmaps</span></div>}
+      </header>
+      {needsCatalog && !adminDataLoaded && !error && <div className="admin-alert" role="status">Loading certificates and learning content…</div>}
+      {section !== 'dashboard' && error && <div className="admin-alert error" role="alert">{error}</div>}
+      {section !== 'dashboard' && success && <div className="admin-alert success" role="status">{success}</div>}
+      {section === 'administrators' ? <AdminAccounts currentUserId={user.id}/> : section === 'billing' ? <SubscriptionPricing/> : section === 'discussions' ? <DiscussionModeration/> : section === 'rewards' ? <AdminCoinRewards/> : section === 'dashboard' ? <>
+        {overviewError && <div className="admin-alert error" role="alert">{overviewError}{overview && ' Showing the last successful totals.'}</div>}
+        {overviewLoading && !overview && <section className="admin-panel" aria-busy="true"><p role="status">Loading dashboard statistics…</p></section>}
+        {overview && <AdminDashboard
+          summary={overview}
+          onCourses={() => { setCertificateView('manage'); setCredentialForm(blankCredentialForm()); setSection('certifications') }}
+          onRoadmaps={() => setSection('roadmaps')}
+          onReports={() => setSection('discussions')}
+        />}
+      </> : section === 'roadmaps' ? <AdminCertificationRoadmaps providers={data.providers} journeys={data.journeys} onChanged={async () => { await reload(); notifyContentUpdated() }}/> : <>
+        {section !== 'certifications' && <div className="admin-section-toolbar"><button type="button" className="admin-primary" onClick={() => { const type = section === 'courses' ? 'path' : section === 'blogs' ? 'blog' : section === 'exams' ? 'exam' : ''; if (type) { setEditor(type); setJson('{}') } }}><Plus size={16}/> New item</button></div>}
         {section === 'certifications' && <>
-          <div className="certificate-manager-tabs" role="tablist" aria-label="Certificate actions">
-            <button role="tab" aria-selected={certificateView === 'onboard'} className={certificateView === 'onboard' ? 'active' : ''} onClick={() => setCertificateView('onboard')}>Onboard a certificate</button>
-            <button role="tab" aria-selected={certificateView === 'manage'} className={certificateView === 'manage' ? 'active' : ''} onClick={() => { setCertificateView('manage'); setCredentialForm(blankCredentialForm()) }}>Manage onboarded courses <span>{data.onboardedCertificates.length}</span></button>
+          <div className="admin-section-tabs" role="tablist" aria-label="Certificate actions">
+            <button role="tab" aria-selected={certificateView === 'onboard'} className={certificateView === 'onboard' ? 'active' : ''} onClick={() => setCertificateView('onboard')}><GraduationCap size={16}/>Onboard a certificate</button>
+            <button role="tab" aria-selected={certificateView === 'manage'} className={certificateView === 'manage' ? 'active' : ''} onClick={() => { setCertificateView('manage'); setCredentialForm(blankCredentialForm()) }}><BookOpen size={16}/>Manage onboarded courses <span className="admin-tab-count">{data.onboardedCertificates.length}</span></button>
           </div>
           {certificateView === 'onboard' && <CertificationOnboardForm key={credentialForm.id || 'new'} initial={credentialForm} data={data} busy={busy} onSave={saveCertification} onPublishLesson={publishLesson} onCancelEdit={() => setCredentialForm(blankCredentialForm())}/>}
+          {certificateView === 'manage' && data.paths.length > 0 && <CourseLogoForm paths={data.paths} busy={busy} onSave={(path, image, reset) => {
+            void run(() => api.uploadPathAsset(idOf(path), image, {
+              asset_type: 'cover', alt_text: `${titleOf(path)} logo`,
+            }), 'Course logo updated.', true, reset)
+          }}/>}
           {certificateView === 'manage' && <><section className="admin-panel certificate-manager"><div><h2>Manage onboarded courses</h2><p>Uploaded courses appear here. Previously removed packages with remaining content are marked for cleanup. The provider credential catalog is managed separately.</p></div>{data.onboardedCertificates.length ? <div className="admin-records">{data.onboardedCertificates.map((item, index) => <article key={idOf(item) || index}><div><b>{titleOf(item)}</b><small>{item.code ?? item.exam_code ?? item.provider_name ?? item.status ?? ''}{item.cleanup_pending ? ' · Cleanup required' : ''}</small></div>{!item.cleanup_pending && <button disabled={busy} onClick={() => void editCertificate(item)}>Edit all content</button>}<button className="danger" disabled={busy} onClick={() => void removeCertificate(item)}>{item.cleanup_pending ? 'Remove leftover data' : 'Remove course'}</button></article>)}</div> : <p className="admin-empty">No courses have been onboarded yet.</p>}</section>{unlinkedPaths.length > 0 && <section className="admin-panel certificate-manager"><div><h2>Learning paths without a linked certificate</h2><p>These path records exist in the database but have no certificate link, so they are hidden from learners.</p></div><div className="admin-records">{unlinkedPaths.map((path, index) => <article key={idOf(path) || index}><div><b>{titleOf(path)}</b><small>{providerNameById.get(String(path.provider_id ?? '')) ?? String(path.provider_id ?? '')} · {path.is_published ? 'Published but hidden until linked' : 'Unpublished'} · {list(path.topics).length} topics</small></div><button disabled={busy} onClick={() => { setEditor('path-edit'); setJson(JSON.stringify(path, null, 2)); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>Edit path content</button>{path.is_published && <button className="danger" disabled={busy} onClick={() => void run(() => api.updatePath(idOf(path), pathUpdatePayload(path, { is_published: false })), 'Unlinked path unpublished from learners.')}>Unpublish</button>}</article>)}</div></section>}</>}
         </>}
         {section === 'courses' && <><RecordList title="Course paths" rows={data.paths} onDelete={item=>window.confirm('Remove this path? This action may affect learner content.')&&void run(()=>api.deletePath(idOf(item)),'Path removed.')} onEdit={item=>{setEditor('path-edit');setJson(JSON.stringify(item,null,2))}}/><RecordList title="Topics" rows={data.topics} onDelete={item=>window.confirm('Remove this topic?')&&void run(()=>api.deleteTopic(idOf(item)),'Topic removed.')} onEdit={item=>{setEditor('topic-edit');setJson(JSON.stringify(item,null,2))}}/><div className="admin-panel"><h2>Set ordered topics for a path</h2><p>Provide the ordered topic entries expected by the content API.</p><form className="admin-form" onSubmit={e=>{e.preventDefault();try{const values=JSON.parse(workflow.payload);if(!Array.isArray(values))throw new Error('Topics must be an array.');void run(()=>api.setPathTopics(workflow.target,values),'Path topic order saved.')}catch(reason){setError(reason instanceof Error?reason.message:'Invalid topic list.')}}}><label>Path<select required value={workflow.target} onChange={e=>setWorkflow({...workflow,target:e.target.value})}><option value="">Choose path</option>{data.paths.map((x,i)=><option key={idOf(x)||i} value={idOf(x)}>{titleOf(x)}</option>)}</select></label><label>Ordered topics JSON<textarea required rows={5} value={workflow.payload} onChange={e=>setWorkflow({...workflow,payload:e.target.value})}/></label><button disabled={busy}>Save topic order</button></form><h2>Link credentials to a path</h2><form className="admin-form" onSubmit={e=>{e.preventDefault();try{const values=JSON.parse(workflow.payload);if(!Array.isArray(values))throw new Error('Credentials must be an array.');void run(()=>api.linkPathCredentials(workflow.target,values),'Path credentials linked.')}catch(reason){setError(reason instanceof Error?reason.message:'Invalid credential list.')}}}><label>Path<select required value={workflow.target} onChange={e=>setWorkflow({...workflow,target:e.target.value})}><option value="">Choose path</option>{data.paths.map((x,i)=><option key={idOf(x)||i} value={idOf(x)}>{titleOf(x)}</option>)}</select></label><label>Credentials JSON<textarea required rows={4} value={workflow.payload} onChange={e=>setWorkflow({...workflow,payload:e.target.value})}/></label><button disabled={busy}>Link credentials</button></form></div></>}
@@ -240,10 +309,75 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
     </main>
   </div>
 }
+const courseLogoTypes = 'image/png,image/jpeg,image/webp'
+
+function CourseLogoForm({ paths, busy, onSave }: {
+  paths: ApiRecord[]
+  busy: boolean
+  onSave: (path: ApiRecord, image: File, reset: () => void) => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const feedbackId = useId()
+  const errorId = useId()
+  const [pathId, setPathId] = useState('')
+  const [image, setImage] = useState<File | null>(null)
+  const [preview, setPreview] = useState('')
+  const [fileError, setFileError] = useState('')
+  const path = paths.find(item => idOf(item) === pathId)
+
+  useEffect(() => {
+    const url = image ? URL.createObjectURL(image) : ''
+    setPreview(url)
+    return () => { if (url) URL.revokeObjectURL(url) }
+  }, [image])
+
+  const clearImage = () => {
+    if (inputRef.current) inputRef.current.value = ''
+    setImage(null)
+    setFileError('')
+  }
+
+  return <section className="admin-panel admin-course-logo-panel">
+    <div className="admin-panel-heading"><h2>Update a course logo</h2></div>
+    <form className="admin-form admin-course-logo-form" onSubmit={event => {
+      event.preventDefault()
+      if (!path || !image || fileError || busy) return
+      onSave(path, image, () => { clearImage(); setPathId('') })
+    }}>
+      <label>Course
+        <select name="path_id" required value={pathId} disabled={busy} onChange={event => setPathId(event.target.value)}>
+          <option value="">Choose a course</option>
+          {paths.map(item => <option key={idOf(item)} value={idOf(item)}>{titleOf(item)}</option>)}
+        </select>
+      </label>
+      <label>Logo image
+        <span className="admin-file-picker">
+          <input ref={inputRef} name="image" type="file" accept={courseLogoTypes} required disabled={busy} aria-label="Logo image" aria-describedby={fileError ? `${feedbackId} ${errorId}` : feedbackId} aria-invalid={!!fileError} onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            const valid = file && file.size > 0 && courseLogoTypes.split(',').includes(file.type)
+            setImage(valid ? file : null)
+            setFileError(file && !valid ? 'Choose a PNG, JPEG, or WebP image.' : '')
+            if (!valid) event.currentTarget.value = ''
+          }}/>
+          <span className="admin-file-picker-icon">
+            {preview && !fileError ? <img src={preview} alt="Selected logo preview" onError={() => setFileError('This image could not be previewed. Choose another image.')}/> : <ImagePlus size={22} aria-hidden="true"/>}
+          </span>
+          <span className="admin-course-logo-file-copy"><strong>{image ? 'Change image' : 'Choose an image'}</strong><small id={feedbackId} title={image?.name}>{image?.name || 'PNG, JPEG, or WebP'}</small></span>
+        </span>
+      </label>
+      <div className="admin-course-logo-actions">
+        {image && <button type="button" aria-label="Clear selection" disabled={busy} onClick={() => { clearImage(); inputRef.current?.focus() }}><X size={15} aria-hidden="true"/>Clear</button>}
+        <button type="submit" className="admin-primary" disabled={busy || !path || !image || !!fileError}>Save course logo</button>
+      </div>
+      {fileError && <p id={errorId} className="admin-course-logo-error" role="alert">{fileError}</p>}
+    </form>
+  </section>
+}
+
 function RecordList({title,rows,onDelete,onEdit}:{title:string;rows:ApiRecord[];onDelete?:(item:ApiRecord)=>void;onEdit?:(item:ApiRecord)=>void}){return <section className="admin-panel"><h2>{title} <small>{rows.length}</small></h2>{rows.length?<div className="admin-records">{rows.map((item,i)=><article key={idOf(item)||i}><div><b>{titleOf(item)}</b><small>{item.status??item.provider_name??item.provider??item.slug??idOf(item)}</small></div>{onEdit&&<button onClick={()=>onEdit(item)}>Edit</button>}{onDelete&&<button className="danger" onClick={()=>onDelete(item)}>Remove</button>}</article>)}</div>:<p className="admin-empty">No items found in the public catalog.</p>}</section>}
 
 type CertFormProps = { initial: ApiRecord; data: Data; busy: boolean; onSave: (credentialId: string | null, metadata: ApiRecord, htmlFiles: { file_part: string; file: File }[], idempotencyKey: string) => Promise<ApiRecord>; onPublishLesson: (topic: ApiRecord) => Promise<void>; onCancelEdit: () => void }
-const blankLesson = (): LessonSourceDraft => ({ topic_title: '', title: '', slug: '', file: null, duration_minutes: 10, summary: '' })
+const blankLesson = (): LessonSourceDraft => ({ topic_title: '', lesson: '', concept: '', title: '', slug: '', file: null, duration_minutes: 10, summary: '' })
 const blankQuiz = (): QuizQuestionDraft => ({ topic_title: '', quiz_id: '', prompt: '', concept: '', explanation: '', options: ['', '', '', ''], answer: 0 })
 const blankPractice = (): PracticeQuestionDraft => ({ prompt: '', concept: '', domain: '', difficulty: 'medium', question_type: 'single_choice', options: ['', '', '', ''], answers: [0], topic_title: '', source_page: '' })
 const optionRows = (value: any): ApiRecord[] => Array.isArray(value) ? value.map((option: any) => typeof option === 'string' ? { text: option } : option) : []
@@ -339,7 +473,18 @@ const validateExamJson = (entries: unknown[]): string[] => {
 }
 const toLessonDraft = (item: ApiRecord): LessonSourceDraft => {
   const html = String(item.content_html ?? item.lesson_html ?? '')
-  return { topic_id: String(item.topic_id ?? item.id ?? ''), topic_title: String(item.topic_title ?? item.title ?? ''), title: String(item.source_title ?? item.lesson_title ?? item.title ?? ''), slug: String(item.slug ?? ''), file: html ? new File([html], `${String(item.slug ?? 'lesson')}.html`, { type: 'text/html' }) : null, duration_minutes: Number(item.duration_minutes ?? 10), summary: String(item.summary ?? '') }
+  return {
+    ...blankLesson(),
+    topic_id: String(item.topic_id ?? item.id ?? ''),
+    topic_title: String(item.topic_title ?? item.title ?? ''),
+    lesson: String(item.placement?.lesson ?? ''),
+    concept: String(item.placement?.concept ?? ''),
+    title: String(item.source_title ?? item.lesson_title ?? item.title ?? ''),
+    slug: String(item.slug ?? ''),
+    savedFile: html ? new File([html], `${String(item.slug ?? 'lesson')}.html`, { type: 'text/html' }) : undefined,
+    duration_minutes: Number(item.duration_minutes ?? 10),
+    summary: String(item.summary ?? ''),
+  }
 }
 const toQuizDraft = (item: ApiRecord): QuizQuestionDraft => {
   const options = optionRows(item.options)
@@ -374,7 +519,7 @@ const toPracticeDraft = (item: ApiRecord): PracticeQuestionDraft => {
     question_id: isUuid(String(item.question_id ?? item.id ?? '')) ? String(item.question_id ?? item.id) : undefined,
     prompt: String(item.prompt ?? ''), concept: String(item.concept ?? 'General'), domain: String(item.domain ?? ''), difficulty: String(item.difficulty ?? 'medium'),
     question_type: questionType, options: sourceOptions.map(option => String(option.label ?? option.text ?? '')),
-    answers: answers.length ? answers : [0], topic_title: '', source_page: String(item.source_page ?? ''),
+    answers: answers.length ? answers : [0], topic_title: String(item.topic_title ?? ''), source_page: String(item.source_page ?? ''),
     source_question_number: Number(item.source_question_number ?? 0) || undefined,
     instructions: item.instructions ?? null, note: item.note ?? null, explanation: item.explanation ?? null,
     content, question_html: typeof item.question_html === 'string' ? item.question_html : undefined,
@@ -386,6 +531,8 @@ const toPracticeDraft = (item: ApiRecord): PracticeQuestionDraft => {
   }
 }
 function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson, onCancelEdit }: CertFormProps) {
+  const certificateFormId = useId()
+  const dumpEditorRef = useRef<ExamDumpEditorHandle>(null)
   const makeDraft = (): CertificationDraft => {
     const topics = list(initial.learning_topics ?? initial.topics)
     const questions = list(initial.quiz_questions ?? initial.lesson_questions)
@@ -394,11 +541,17 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
     return { id: String(initial.id ?? initial.credential_id ?? ''), provider_id: String(initial.provider_id ?? ''), journey_step_id: String(initial.journey_step_id ?? ''), name: String(initial.name ?? initial.credential_name ?? ''), exam_code: String(initial.code ?? initial.exam_code ?? ''), level: String(initial.level ?? ''), area: String(initial.area ?? ''), url: String(initial.url ?? ''), prerequisite_id: String(initial.prerequisite_credential_id ?? initial.prerequisite_id ?? ''), path_id: String(initial.course_path_id ?? initial.path_id ?? ''), learning_topics: topics.map(toLessonDraft), quiz_questions: questions.map(toQuizDraft), exam_id: String(bank.exam_id ?? initial.exam_id ?? ''), question_set_id: String(bank.question_set_id ?? bank.id ?? '') || undefined, practice_version: Number(bank.version ?? 1), exam_questions: practiceQuestions.map(toPracticeDraft) }
   }
   const [draft, setDraft] = useState<CertificationDraft>(makeDraft)
+  const originalDraft = useRef(draft)
+  const original = originalDraft.current
+  const keepSavedPractice = !!draft.id && draft.id === original.id && !draft.replace_related_content
+    && draft.exam_questions === original.exam_questions && draft.exam_id === original.exam_id
+    && draft.question_set_id === original.question_set_id && draft.practice_version === original.practice_version
   const [zipRoadmapProviderId, setZipRoadmapProviderId] = useState(String(initial.provider_id ?? ''))
   const [zipCertificationId, setZipCertificationId] = useState(String(initial.id ?? initial.credential_id ?? ''))
   const [onboardMode, setOnboardMode] = useState<'zip' | 'manual'>(initial.id ? 'manual' : 'zip')
   const [newProviderName, setNewProviderName] = useState('')
   const [zipImporting, setZipImporting] = useState(false)
+  const [dumpPricing, setDumpPricing] = useState(blankDumpPricing)
   const [saveResult, setSaveResult] = useState<ApiRecord | null>(null)
   const [coverImagePreview, setCoverImagePreview] = useState<{ url: string; alt: string } | null>(null)
   const [stagedSubmission, setStagedSubmission] = useState<{ source: 'zip' | 'manual'; metadata: ApiRecord; htmlFiles: { file_part: string; file: File }[]; idempotencyKey: string } | null>(null)
@@ -412,6 +565,7 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
   const [publishedLessonIds, setPublishedLessonIds] = useState<string[]>([])
   const retryKey = useRef<{ fingerprint: string; key: string } | null>(null)
   const previewRef = useRef<HTMLElement | null>(null)
+  const formErrorRef = useRef<HTMLDivElement>(null)
   const roadmapSteps = useMemo(() => data.journeys.flatMap(journey => list(journey.steps).map((step): ApiRecord => ({
     ...step,
     journey_id: idOf(journey),
@@ -429,7 +583,7 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
       unique.set(key, { ...item, selection_key: idOf(item), credential_id: idOf(item) })
     })
     roadmapSteps.filter(step => step.provider_id === zipRoadmapProviderId).forEach(step => {
-      const identity = normalizeCertification(step.exam) || normalizeCertification(step.name)
+      const identity = normalizeCertification(step.exam_code) || normalizeCertification(step.name)
       if (!identity) return
       const key = `cert:${identity}`
       const existing = unique.get(key)
@@ -441,7 +595,7 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
           selection_key: `roadmap:${String(step.id ?? identity)}`,
           credential_id: '',
           journey_step_id: String(step.id ?? ''),
-          code: String(step.exam ?? ''),
+          code: String(step.exam_code ?? ''),
           is_catalog_credential: false,
         })
       }
@@ -451,10 +605,13 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
   const selectedZipCredential = providerCertifications.find(item => String(item.selection_key ?? item.id ?? '') === zipCertificationId)
   const selectedRoadmapStep = selectedZipCredential ? roadmapSteps.find(step => String(step.id ?? '') === String(selectedZipCredential.journey_step_id ?? '') && step.provider_id === zipRoadmapProviderId) ?? roadmapSteps.find(step => {
     if (step.provider_id !== zipRoadmapProviderId) return false
-    const codeMatches = normalizeCertification(step.exam) && normalizeCertification(step.exam) === normalizeCertification(selectedZipCredential.code ?? selectedZipCredential.exam_code)
+    const codeMatches = normalizeCertification(step.exam_code) && normalizeCertification(step.exam_code) === normalizeCertification(selectedZipCredential.code ?? selectedZipCredential.exam_code)
     return codeMatches || normalizeCertification(step.name) === normalizeCertification(selectedZipCredential.name ?? selectedZipCredential.credential_name)
   }) : undefined
   useEffect(() => { if (stagedSubmission) previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [stagedSubmission])
+  useEffect(() => {
+    if (formError) formErrorRef.current?.focus()
+  }, [formError])
   const update = (key: keyof CertificationDraft, value: any) => { retryKey.current = null; setFieldErrors({}); setSaveResult(null); setStagedSubmission(null); setLessonPreview([]); setDraft(current => ({ ...current, [key]: value })) }
   const fieldError = (...keys: string[]) => keys.map(key => fieldErrors[key]).find(Boolean)
   const addPractice = () => update('exam_questions', [...draft.exam_questions, blankPractice()])
@@ -512,6 +669,8 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
     try {
       const imported = await api.inspectCertificateZip(file)
       const certificate = (imported.certificate ?? {}) as ApiRecord
+      const importedDump = imported.exam_dump as { filename: string; data_url: string } | null
+      const dumpFile = importedDump ? fileFromDataUrl(importedDump.data_url, importedDump.filename) : null
       const importedCover = certificate.cover_image && typeof certificate.cover_image === 'object' ? certificate.cover_image as ApiRecord : null
       const coverPreviewUrl = String(importedCover?.preview_data_url ?? '')
       const coverImageFile = coverPreviewUrl && importedCover ? fileFromDataUrl(coverPreviewUrl, String(importedCover.filename ?? 'course-cover.png')) : null
@@ -522,15 +681,27 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
       const roadmapName = String(selectedZipCredential.name ?? selectedZipCredential.credential_name ?? '')
       const roadmapCode = String(selectedZipCredential.code ?? selectedZipCredential.exam_code ?? '')
       const importedCode = String(certificate.code ?? '').trim()
-      if ((importedCode && normalizeCertification(importedCode) !== normalizeCertification(roadmapCode)) || (certificate.name && normalizeCertification(certificate.name) !== normalizeCertification(roadmapName))) throw new Error('The ZIP certificate does not match the selected certification.')
+      if ((importedCode && roadmapCode && normalizeCertification(importedCode) !== normalizeCertification(roadmapCode)) || (certificate.name && normalizeCertification(certificate.name) !== normalizeCertification(roadmapName))) throw new Error('The ZIP certificate does not match the selected certification.')
       const existingCredential = selectedZipCredential
       const matchedCredentialId = draft.id || String(selectedZipCredential.credential_id ?? '')
       const importedTopics = list(imported.topics).map((topic, index) => {
         const topicTitle = String(topic.topic_title ?? topic.name ?? '')
         const slug = String(topic.slug ?? slugify(topicTitle))
         const html = String(topic.content_html ?? '')
-        return { ...blankLesson(), topic_title: topicTitle, title: String(topic.title ?? topicTitle), slug, summary: String(topic.summary ?? ''), duration_minutes: Number(topic.duration_minutes) || 10, file: new File([html], `${slug || `topic-${index + 1}`}.html`, { type: 'text/html' }) }
+        return {
+          ...blankLesson(),
+          topic_title: topicTitle,
+          lesson: String(topic.placement?.lesson ?? ''),
+          concept: String(topic.placement?.concept ?? ''),
+          title: String(topic.title ?? topicTitle),
+          slug,
+          summary: String(topic.summary ?? ''),
+          duration_minutes: Number(topic.duration_minutes) || 10,
+          file: new File([html], `${slug || `topic-${index + 1}`}.html`, { type: 'text/html' }),
+        }
       })
+      const dumpOnly = !!dumpFile && importedTopics.length === 0
+      if (dumpOnly && !matchedCredentialId) throw new Error('Select an existing certification to publish a dump-only ZIP.')
       const importedQuestions = list(imported.topics).flatMap(topic => list(topic.quiz_questions).map(question => {
         const options = list(question.options)
         const answer = options.findIndex(option => Boolean(option.is_correct))
@@ -564,7 +735,7 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
       const importedDraft: CertificationDraft = {
         ...makeDraft(), id: matchedCredentialId, provider_id: providerId, journey_step_id: String(selectedRoadmapStep?.id ?? ''),
         name: roadmapName,
-        exam_code: roadmapCode, level: String(existingCredential?.level ?? certificate.level ?? draft.level),
+        exam_code: roadmapCode || importedCode, level: String(existingCredential?.level ?? certificate.level ?? draft.level),
         area: String(existingCredential.area ?? certificate.area ?? data.journeys.find(journey => idOf(journey) === String(selectedRoadmapStep?.journey_id))?.area ?? draft.area), url: String(certificate.url ?? selectedZipCredential.url ?? selectedRoadmapStep?.url ?? draft.url),
         prerequisite_id: draft.prerequisite_id, path_id: draft.path_id, learning_topics: importedTopics,
         quiz_questions: importedQuestions, exam_id: '', question_set_id: undefined,
@@ -575,7 +746,16 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
       setNewProviderName('')
       const metadata: ApiRecord = buildCertificateOnboardingMetadata(importedDraft)
       const htmlFiles = importedTopics.map((topic, index) => ({ file_part: `html_${index}`, file: topic.file! }))
-      if (coverImageFile && importedCover) {
+      if (dumpFile) {
+        htmlFiles.push({ file_part: 'exam_dump', file: dumpFile })
+        setDumpPricing(blankDumpPricing)
+      }
+      if (dumpOnly) {
+        metadata.dump_only = true
+        metadata.replace_related_content = false
+        delete metadata.practice_bank
+      }
+      if (!dumpOnly && coverImageFile && importedCover) {
         metadata.cover_image_file_part = String(importedCover.file_part ?? 'cover_image')
         metadata.cover_image_mime_type = String(importedCover.mime_type ?? coverImageFile.type)
         metadata.cover_image_alt = String(importedCover.alt_text ?? 'Course cover image')
@@ -597,37 +777,51 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
   }
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (busy) return; setFormError('')
-    for (const source of draft.learning_topics) if (!source.topic_title.trim() || !source.title.trim() || !source.slug.trim() || !source.file) { setFormError('Complete the topic title, lesson title, slug, and HTML file for each topic.'); return }
+    const practiceToValidate = keepSavedPractice ? [] : draft.exam_questions
+    const htmlFiles: { file_part: string; file: File }[] = []
+    for (const [index, source] of draft.learning_topics.entries()) {
+      const file = source.file ?? source.savedFile
+      if (!source.topic_title.trim() || !source.title.trim() || !source.slug.trim() || !file) {
+        setFormError('Complete the topic title, HTML title, slug, and HTML file for each topic.')
+        return
+      }
+      if (Boolean(source.lesson.trim()) !== Boolean(source.concept.trim())) {
+        setFormError(`Enter both a lesson and a concept for ${source.topic_title.trim()}.`)
+        return
+      }
+      htmlFiles.push({ file_part: `html_${index}`, file })
+    }
     const quizIdsByTopic = Object.fromEntries(selectTopics.map(topicTitle => [topicTitle, quizzesForTopic(topicTitle).map(idOf)]))
     if (!validateLessonQuizQuestions(draft.quiz_questions, quizIdsByTopic)) { setFormError('Choose an existing quiz for the selected topic, complete each question, and provide at least two options with one correct answer.'); return }
-    for (const question of draft.exam_questions) {
+    for (const [index, question] of practiceToValidate.entries()) {
       if (question.needs_manual_review) continue
-      if (!question.difficulty) { setFormError('Choose a difficulty for each practice question.'); return }
-      if (question.question_html?.trim()) {
-        let key: unknown
-        try { key = JSON.parse(question.answer_key_text || JSON.stringify(question.answer_key ?? {})) } catch { setFormError('Each HTML question needs a valid JSON answer key.'); return }
-        if (!key || typeof key !== 'object' || Array.isArray(key) || !Object.keys(key).length) { setFormError('Each HTML question needs a non-empty JSON answer key.'); return }
-      } else if (['yes_no_statements', 'dropdown', 'hotspot', 'drag_drop_match', 'drag_drop_workflow'].includes(question.question_type)) {
-        let key: ApiRecord = question.answer_key ?? {}
-        try { key = JSON.parse(question.answer_key_text || JSON.stringify(key)) as ApiRecord } catch { setFormError('Each interactive question needs a valid JSON answer key.'); return }
-        const responses = (key.responses ?? {}) as ApiRecord
-        const statements = list(question.content?.statements)
-        const validResponseMap = question.question_type === 'yes_no_statements'
-          ? statements.length > 0 && statements.length === Object.keys(responses).length && statements.every(statement => String(statement.text ?? '').trim() && ['yes', 'no'].includes(String(responses[String(statement.id)] ?? '').toLowerCase()))
-          : Object.keys(responses).length > 0
-        if (!question.prompt.trim() || !Object.keys(question.content ?? {}).length || !validResponseMap) { setFormError('Complete the interactive question content and provide a valid answer for each answer area.'); return }
-      } else if (!question.prompt.trim() || question.options.filter(option => option.trim()).length < 2 || !question.answers.length || question.answers.some(answer => !question.options[answer]?.trim()) || (question.question_type === 'single_choice' && question.answers.length !== 1)) {
-        setFormError('Complete each practice question with question content and its correct answer key.'); return
+      if (question.answer_key_text !== undefined) {
+        try {
+          const key: unknown = JSON.parse(question.answer_key_text)
+          if (!key || typeof key !== 'object' || Array.isArray(key)) throw new Error()
+        } catch {
+          setFormError(`Practice question ${index + 1} needs a valid JSON answer key.`)
+          return
+        }
+      }
+      if (!isPracticeQuestionReadyForBank(question)) {
+        setFormError(`Review practice question ${index + 1}. Its content or answer key is incomplete.`)
+        return
       }
     }
     try {
-      const htmlFiles = draft.learning_topics.filter(source => source.file).map((source, index) => ({ file_part: `html_${index}`, file: source.file! }))
-      const metadata: ApiRecord = buildCertificateOnboardingMetadata(draft)
+      const metadata: ApiRecord = buildCertificateOnboardingMetadata(draft, { includePracticeBank: !keepSavedPractice })
+      const dumpChanges = dumpEditorRef.current?.previewChanges()
+      if (dumpChanges) {
+        const filePart = dumpChanges.replacement ? 'exam_dump' : null
+        metadata.exam_dump = { ...dumpChanges.settings, file_part: filePart }
+        if (dumpChanges.replacement && filePart) htmlFiles.push({ file_part: filePart, file: dumpChanges.replacement })
+      }
       if (draft.provider_id === '__new_provider__') metadata.new_provider_name = newProviderName.trim()
       const lessonContents = await Promise.all(draft.learning_topics.map(async (source, index) => ({
         ...(list(metadata.learning_topics)[index] ?? {}),
         topic_title: source.topic_title.trim(), title: source.title.trim(), slug: source.slug.trim(),
-        content_html: await source.file!.text(),
+        content_html: await htmlFiles[index].file.text(),
       })))
       const fingerprint = JSON.stringify({ metadata, files: htmlFiles.map(({ file_part, file }) => [file_part, file.name, file.size, file.lastModified]) })
       if (!retryKey.current || retryKey.current.fingerprint !== fingerprint) retryKey.current = { fingerprint, key: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}` }
@@ -638,13 +832,34 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
       setFormError('')
     } catch (reason) {
       if (reason instanceof ApiError) setFieldErrors(reason.fieldErrors)
+      setFormError(reason instanceof Error ? reason.message : 'Could not prepare the certificate preview.')
     }
+  }
+  const stagedDump = stagedSubmission?.source === 'zip'
+    ? stagedSubmission.htmlFiles.find(item => item.file_part === 'exam_dump')?.file
+    : undefined
+  let stagedDumpSettings = (stagedSubmission?.metadata.exam_dump as DumpSettings | undefined) ?? null
+  if (stagedDump) {
+    try {
+      stagedDumpSettings = { filename: stagedDump.name, ...parseDumpPricing(dumpPricing) }
+    } catch { /* Pricing fields can still be incomplete while the admin is editing the ZIP preview. */ }
   }
   const submitToBackend = async () => {
     if (!stagedSubmission || busy) return
     setFormError('')
     try {
-      await onSave(draft.id || null, stagedSubmission.metadata, stagedSubmission.htmlFiles, stagedSubmission.idempotencyKey)
+      const metadata = { ...stagedSubmission.metadata }
+      let idempotencyKey = stagedSubmission.idempotencyKey
+      if (stagedDump) {
+        let prices
+        try { prices = parseDumpPricing(dumpPricing) } catch (reason) {
+          setFormError(reason instanceof Error ? reason.message : 'Invalid dump pricing.')
+          return
+        }
+        metadata.exam_dump = { file_part: 'exam_dump', filename: stagedDump.name, ...prices }
+        idempotencyKey = [idempotencyKey, prices.free_price_minor, prices.premium_price_minor].join(':')
+      }
+      await onSave(draft.id || null, metadata, stagedSubmission.htmlFiles, idempotencyKey)
       retryKey.current = null
       setSaveResult(null); setStagedSubmission(null); setLessonPreview([]); setFieldErrors({}); setFormError('')
       setDraft({ id: '', provider_id: '', journey_step_id: '', name: '', exam_code: '', level: '', area: '', url: '', prerequisite_id: '', path_id: '', learning_topics: [], quiz_questions: [], exam_id: '', exam_questions: [] })
@@ -667,7 +882,7 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
   const resultPracticeBank: ApiRecord | null = resultBody.practice_bank?.question_set ?? resultBody.practice_bank ?? resultBody.question_set ?? null
   return <section className="admin-panel single-cert-panel">
     <div className="single-cert-title"><span>{draft.id ? 'EDIT CERTIFICATE' : 'NEW CERTIFICATE'}</span><div className="single-cert-title-row"><div><h2>{draft.id ? 'Edit certificate' : 'Onboard a certificate'}</h2><p>{draft.id ? 'Review and update the certificate and its learning content.' : 'Choose ZIP upload or manual onboarding. Review the content before submitting it.'}</p></div></div></div>
-    {formError && <div className="admin-alert error" role="alert">{formError}</div>}
+    {formError && <div ref={formErrorRef} tabIndex={-1} className="admin-alert error" role="alert">{formError}</div>}
     {zipReviewWarning && <div className="admin-alert warning" role="status"><b>Question import review</b><p>{zipReviewWarning}</p><ul>{zipReviewDetails.map((detail, index) => <li key={`${index}-${detail}`}>{detail}</li>)}</ul></div>}
     {!stagedSubmission && <div className="onboarding-mode-tabs" role="tablist" aria-label="Certificate content editing method">
       <button type="button" role="tab" aria-selected={onboardMode === 'zip'} className={onboardMode === 'zip' ? 'active' : ''} onClick={() => { setOnboardMode('zip'); setFormError('') }}><span className="onboarding-mode-icon"><FileArchive size={18}/></span><span><b>Upload a ZIP package</b><small>Import lessons and questions together</small></span></button>
@@ -677,13 +892,13 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
       <div className="zip-import-heading"><span className="zip-import-icon"><FileArchive size={21}/></span><div><h3>{draft.id ? 'Replace certificate content' : 'Start with a ZIP package'}</h3><p>{draft.id ? 'Upload a complete package to replace this certificate’s lessons and questions. Learner history is retained.' : 'Choose the certification first. Matching roadmap paths will connect to this course automatically.'}</p></div></div>
       <div className="single-cert-grid zip-roadmap-selection">
         <label>Certification provider<select required value={zipRoadmapProviderId} disabled={!!draft.id} onChange={event => { setZipRoadmapProviderId(event.target.value); setZipCertificationId(''); update('journey_step_id', ''); update('provider_id', event.target.value) }}><option value="">Select a provider</option>{certificationProviders.map((provider, index) => <option key={idOf(provider) || index} value={idOf(provider)}>{String(provider.name ?? provider.display_name ?? titleOf(provider))}</option>)}</select><small>Select the organization that issues this certification.</small></label>
-        <label>Certification<select required value={zipCertificationId} disabled={!zipRoadmapProviderId} onChange={event => { const id = event.target.value; const credential = providerCertifications.find(item => String(item.selection_key ?? item.id ?? '') === id); const code = String(credential?.code ?? credential?.exam_code ?? ''); const name = String(credential?.name ?? credential?.credential_name ?? ''); const step = roadmapSteps.find(item => item.provider_id === zipRoadmapProviderId && ((normalizeCertification(item.exam) && normalizeCertification(item.exam) === normalizeCertification(code)) || normalizeCertification(item.name) === normalizeCertification(name))); setZipCertificationId(id); update('journey_step_id', String(credential?.journey_step_id ?? step?.id ?? '')); if (credential) { update('name', name); update('exam_code', code); update('area', String(credential.area ?? '')); update('level', String(credential.level ?? '')); update('url', String(credential.url ?? step?.url ?? '')) } }}><option value="">Select a certification</option>{providerCertifications.map((item, index) => <option key={String(item.selection_key ?? item.id ?? index)} value={String(item.selection_key ?? item.id ?? '')}>{String(item.name ?? item.credential_name ?? 'Certification')}{(item.code ?? item.exam_code) ? ` · ${String(item.code ?? item.exam_code)}` : ''}</option>)}</select><small>Choose the certification name, not a roadmap. Matching roadmap paths connect automatically.</small></label>
+        <label>Certification<select required value={zipCertificationId} disabled={!zipRoadmapProviderId} onChange={event => { const id = event.target.value; const credential = providerCertifications.find(item => String(item.selection_key ?? item.id ?? '') === id); const code = String(credential?.code ?? credential?.exam_code ?? ''); const name = String(credential?.name ?? credential?.credential_name ?? ''); const step = roadmapSteps.find(item => item.provider_id === zipRoadmapProviderId && ((normalizeCertification(item.exam_code) && normalizeCertification(item.exam_code) === normalizeCertification(code)) || normalizeCertification(item.name) === normalizeCertification(name))); setZipCertificationId(id); update('journey_step_id', String(credential?.journey_step_id ?? step?.id ?? '')); if (credential) { update('name', name); update('exam_code', code); update('area', String(credential.area ?? '')); update('level', String(credential.level ?? '')); update('url', String(credential.url ?? step?.url ?? '')) } }}><option value="">Select a certification</option>{providerCertifications.map((item, index) => <option key={String(item.selection_key ?? item.id ?? index)} value={String(item.selection_key ?? item.id ?? '')}>{String(item.name ?? item.credential_name ?? 'Certification')}{(item.code ?? item.exam_code) ? ` · ${String(item.code ?? item.exam_code)}` : ''}</option>)}</select><small>Choose the certification name, not a roadmap. Matching roadmap paths connect automatically.</small></label>
       </div>
       <label className="question-json-upload">{zipImporting ? 'Reading ZIP and preparing preview…' : 'Choose a certificate ZIP'}<input type="file" accept=".zip,application/zip" disabled={zipImporting || busy || !selectedZipCredential} onChange={e => { void importCertificateZip(e.currentTarget.files?.[0]); e.currentTarget.value = '' }}/></label>
       {!selectedZipCredential && <p className="zip-roadmap-hint">Select a provider and certification to enable ZIP upload.</p>}
-      <details className="zip-package-help"><summary>What should the ZIP contain?</summary><p>Include certificate metadata, HTML topic lessons, and optional images, videos, topic quizzes, or full exam questions. For a dashboard cover image, include a PNG, JPG, or WEBP and reference its file path in <code>metadata.json</code>. The package is checked and previewed before it is saved.</p></details>
+      <details className="zip-package-help"><summary>What should the ZIP contain?</summary><p>In <code>metadata.json</code>, list <code>lessons</code>, each with <code>concepts</code> and each concept with <code>topics</code>. Lesson and concept entries have a <code>title</code>. Topics can point to JSON files under <code>topics/</code>, with corresponding HTML files at the same relative paths under <code>lessons/</code>. Flat topic packages are also supported.</p><p>Include optional images, videos, topic quizzes, or full exam questions. For a dashboard cover image, include a PNG, JPG, or WEBP and reference its file path in <code>metadata.json</code>. Add a single PDF under <code>questions/dumps/</code> to offer a downloadable dump. For an existing certification, a ZIP with certificate metadata and just the dump PDF updates the download.</p></details>
     </section>}
-    {!stagedSubmission && onboardMode === 'manual' && <form className="single-cert-form" onSubmit={submit}>
+    {!stagedSubmission && onboardMode === 'manual' && <form id={certificateFormId} className="single-cert-form" onSubmit={submit}>
       <section className="single-cert-section"><div className="single-cert-section-title"><div><span className="onboard-step-label">STEP 1 · BASICS</span><h3>Certificate details</h3><p>Tell learners what this certification covers.</p></div></div><div className="single-cert-grid">
         <label>1. Certification provider / organization <select required aria-invalid={!!fieldError('certificate.provider_id', 'provider_id')} value={draft.provider_id} onChange={e => update('provider_id', e.target.value)}><option value="">Select a provider</option>{data.providers.map((provider, index) => <option key={idOf(provider) || index} value={idOf(provider)}>{String(provider.name ?? provider.display_name ?? titleOf(provider))}</option>)}<option value="__new_provider__">Add a provider or organization…</option></select>{draft.provider_id === '__new_provider__' && <input required maxLength={200} placeholder="Example: Python Institute or Databricks" value={newProviderName} onChange={e => setNewProviderName(e.target.value)} aria-label="New provider or organization name"/>}{fieldError('certificate.provider_id', 'provider_id') && <small className="field-error">{fieldError('certificate.provider_id', 'provider_id')}</small>}</label>
         <label>2. Certificate name <input required aria-invalid={!!fieldError('certificate.name', 'name')} placeholder="Example: Azure Fundamentals" value={draft.name} onChange={e => update('name', e.target.value)}/>{fieldError('certificate.name', 'name') && <small className="field-error">{fieldError('certificate.name', 'name')}</small>}</label>
@@ -698,9 +913,17 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
           const topicQuestions = draft.quiz_questions.map((question, questionIndex) => ({ question, questionIndex })).filter(row => row.question.topic_title === source.topic_title)
           return <div className="single-cert-content-row" key={index}><b>Topic {index + 1}</b>
             <label>Topic title<input required aria-invalid={!!fieldError(`learning_topics.${index}.topic_title`)} placeholder="Example: Cloud Concepts" value={source.topic_title} onChange={e => { const value = e.target.value; const oldTitle = source.topic_title; setDraft(current => ({ ...current, learning_topics: current.learning_topics.map((item, i) => i === index ? { ...item, topic_title: value } : item), quiz_questions: current.quiz_questions.map(question => question.topic_title === oldTitle ? { ...question, topic_title: value } : question) })) }}/>{fieldError(`learning_topics.${index}.topic_title`) && <small className="field-error">{fieldError(`learning_topics.${index}.topic_title`)}</small>}</label>
-            <label>Lesson title<input required value={source.title} onChange={e => update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, title: e.target.value } : item))}/></label>
+            <label>HTML title<input required value={source.title} onChange={e => update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, title: e.target.value } : item))}/></label>
+            <label>Course lesson<input maxLength={200} required={!!source.concept.trim()} placeholder="Example: Cloud fundamentals" value={source.lesson} onChange={e => update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, lesson: e.target.value } : item))}/></label>
+            <label>Concept within the lesson<input maxLength={200} required={!!source.lesson.trim()} placeholder="Example: Service models" value={source.concept} onChange={e => update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, concept: e.target.value } : item))}/></label>
             <label>Slug<input required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="cloud-concepts" value={source.slug} onChange={e => update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, slug: e.target.value } : item))}/></label>
-            <label>HTML lesson<input required type="file" accept=".html,.htm,text/html" onChange={e => update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, file: e.target.files?.[0] ?? null } : item))}/>{source.file && <small>Selected: {source.file.name}</small>}</label>
+            <label>{source.savedFile ? 'Replace HTML lesson (optional)' : 'HTML lesson'}
+              <input required={!source.savedFile && !source.file} type="file" accept=".html,.htm,text/html" onChange={e => {
+                const file = e.currentTarget.files?.[0] ?? null
+                update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, file } : item))
+              }}/>
+              {source.file ? <small>Selected: {source.file.name}</small> : source.savedFile && <small>Keeping the saved lesson: {source.savedFile.name}</small>}
+            </label>
             <label>Summary <span className="certificate-optional">Optional</span><input value={source.summary} onChange={e => update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, summary: e.target.value } : item))}/></label>
             <label>Estimated reading time <span className="certificate-optional">Minutes</span><input min="1" type="number" value={source.duration_minutes} onChange={e => update('learning_topics', draft.learning_topics.map((item, i) => i === index ? { ...item, duration_minutes: Number(e.target.value) } : item))}/></label>
             <div className="single-cert-wide topic-quiz-editor"><div className="single-cert-section-title"><div><h4>Quiz questions for {source.topic_title || `Topic ${index + 1}`}</h4><p>These questions are shown with this topic after the learner completes its lesson.</p></div><button type="button" disabled={!source.topic_title.trim()} onClick={() => update('quiz_questions', [...draft.quiz_questions, { ...blankQuiz(), topic_title: source.topic_title.trim() }])}>+ Add question</button></div>
@@ -730,8 +953,8 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
           <label className="single-cert-wide">Question content JSON<textarea rows={8} value={JSON.stringify(question.content ?? {}, null, 2)} onChange={e => { let content: ApiRecord | undefined; try { content = JSON.parse(e.target.value) as ApiRecord } catch { /* Keep invalid JSON visible until corrected. */ } update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, content: content ?? { ...(item.content ?? {}), _invalid_json: e.target.value } } : item)) }}/></label>
           <label className="single-cert-wide">Answer key JSON<textarea rows={5} value={question.answer_key_text ?? JSON.stringify(question.answer_key ?? {}, null, 2)} onChange={e => { let answer_key: ApiRecord | undefined; try { answer_key = JSON.parse(e.target.value) as ApiRecord } catch { /* Keep the text editable until it becomes valid JSON. */ } update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, answer_key_text: e.target.value, ...(answer_key ? { answer_key } : {}) } : item)) }}/></label>
           </> : <>
-          <label className="single-cert-wide">Question prompt<textarea aria-invalid={!!fieldError(`practice_bank.questions.${index}.prompt`)} required value={question.prompt} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, prompt: e.target.value } : item))}/>{fieldError(`practice_bank.questions.${index}.prompt`) && <small className="field-error">{fieldError(`practice_bank.questions.${index}.prompt`)}</small>}</label>
-          <label>Concept<input aria-invalid={!!fieldError(`practice_bank.questions.${index}.concept`)} required value={question.concept} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, concept: e.target.value } : item))}/>{fieldError(`practice_bank.questions.${index}.concept`) && <small className="field-error">{fieldError(`practice_bank.questions.${index}.concept`)}</small>}</label>
+          <label className="single-cert-wide">Question prompt<textarea aria-invalid={!!fieldError(`practice_bank.questions.${index}.prompt`)} required={!keepSavedPractice} value={question.prompt} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, prompt: e.target.value } : item))}/>{fieldError(`practice_bank.questions.${index}.prompt`) && <small className="field-error">{fieldError(`practice_bank.questions.${index}.prompt`)}</small>}</label>
+          <label>Concept<input aria-invalid={!!fieldError(`practice_bank.questions.${index}.concept`)} required={!keepSavedPractice} value={question.concept} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, concept: e.target.value } : item))}/>{fieldError(`practice_bank.questions.${index}.concept`) && <small className="field-error">{fieldError(`practice_bank.questions.${index}.concept`)}</small>}</label>
           <label>Exam domain <span className="certificate-optional">Optional</span><input maxLength={200} placeholder="Example: Cloud concepts" value={question.domain} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, domain: e.target.value } : item))}/><small>Organize questions by exam domain. If blank, the topic or concept is used.</small></label>
           <label>Learning topic <span className="certificate-optional">Optional</span><select value={question.topic_title} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, topic_title: e.target.value } : item))}><option value="">No topic mapping</option>{selectTopics.map(title => <option key={title} value={title}>{title}</option>)}</select><small>Mapped questions can recommend a lesson and quiz when this topic needs work.</small></label>
           <label>Question type<select aria-invalid={!!fieldError(`practice_bank.questions.${index}.question_type`)} value={question.question_type} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, question_type: e.target.value, answers: e.target.value === 'multiple_select' ? item.answers : [item.answers[0] ?? 0] } : item))}><option value="single_choice">Single choice</option><option value="multiple_select">Select all that apply</option><option value="yes_no_statements">Yes / No statements</option><option value="dropdown">Dropdown</option><option value="drag_drop_match">Drag and drop match</option><option value="drag_drop_workflow">Drag and drop workflow</option><option value="image_choice">Image choice</option><option value="hotspot">Hotspot</option></select>{fieldError(`practice_bank.questions.${index}.question_type`) && <small className="field-error">{fieldError(`practice_bank.questions.${index}.question_type`)}</small>}</label>
@@ -739,20 +962,36 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
           <PracticeOptionsEditor options={question.options} answers={question.answers} multiple={question.question_type === 'multiple_select'} error={fieldError(`practice_bank.questions.${index}.options`, `practice_bank.questions.${index}.answer_key`)} onChange={(options, answers) => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, options, answers } : item))}/>
           {question.question_type === 'image_choice' && <label className="single-cert-wide">Image content JSON<textarea rows={5} value={JSON.stringify(question.content ?? {}, null, 2)} onChange={e => { let content: ApiRecord | undefined; try { content = JSON.parse(e.target.value) as ApiRecord } catch { /* Keep invalid JSON visible until corrected. */ } update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, content: content ?? {} } : item)) }}/></label>}
           </>}
-          <label>Source page <span className="certificate-optional">Optional</span><input aria-invalid={!!fieldError(`practice_bank.questions.${index}.source_page`)} type="number" min="1" value={question.source_page} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, source_page: e.target.value } : item))}/>{fieldError(`practice_bank.questions.${index}.source_page`) && <small className="field-error">{fieldError(`practice_bank.questions.${index}.source_page`)}</small>}</label>
+          <label>Source page <span className="certificate-optional">Optional</span><input aria-invalid={!!fieldError(`practice_bank.questions.${index}.source_page`)} type="number" min={keepSavedPractice ? undefined : 1} value={question.source_page} onChange={e => update('exam_questions', draft.exam_questions.map((item, i) => i === index ? { ...item, source_page: e.target.value } : item))}/>{fieldError(`practice_bank.questions.${index}.source_page`) && <small className="field-error">{fieldError(`practice_bank.questions.${index}.source_page`)}</small>}</label>
           <button type="button" className="single-cert-remove" onClick={() => update('exam_questions', draft.exam_questions.filter((_, i) => i !== index))}>Remove question</button>
         </div>)}
       </section>
       <section className="single-cert-section"><div className="single-cert-section-title"><div><span className="onboard-step-label">STEP 5 · REFERENCE</span><h3>Official certification link</h3><p>Give learners a link to the certification provider’s official page.</p></div></div><label className="single-cert-url">Certification page <span className="certificate-optional">Optional</span><input aria-invalid={!!fieldError('certificate.url', 'url')} type="url" placeholder="https://…" value={draft.url} onChange={e => update('url', e.target.value)}/>{fieldError('certificate.url', 'url') && <small className="field-error">{fieldError('certificate.url', 'url')}</small>}</label></section>
-      <div className="single-cert-submit"><button className="admin-primary" disabled={busy}>{draft.id ? 'Preview certificate changes' : 'Preview certificate'}</button><span>This creates a preview only. Nothing is sent to the backend yet.</span>{draft.id && <button type="button" onClick={onCancelEdit}>Cancel edit</button>}</div>
     </form>}
+    {initial.id && <section className="single-cert-section" aria-label="Manage dumps" hidden={!!stagedSubmission || onboardMode !== 'manual'}>
+      <h3>Manage dumps</h3>
+      <AdminExamDumpEditor credentialId={String(initial.id)} onSaved={notifyContentUpdated} editorRef={dumpEditorRef}/>
+    </section>}
+    {!stagedSubmission && onboardMode === 'manual' && <div className="single-cert-submit">
+      <button type="submit" form={certificateFormId} className="admin-primary" disabled={busy}>{draft.id ? 'Preview certificate changes' : 'Preview certificate'}</button>
+      <span>Preview the certificate before publishing changes.</span>
+      {draft.id && <button type="button" onClick={onCancelEdit}>Cancel edit</button>}
+    </div>}
     {stagedSubmission && (
       <section ref={previewRef} className="single-cert-preview learner-html-preview" role="status">
         <h3>{saveResult ? 'Submitted content preview' : 'Preview before submitting'}</h3>
-        <p>{saveResult ? 'This certificate and its submitted learning content are published and available in the learner experience.' : 'This preview is local to your browser. Check the lessons and questions, then submit to publish them for learners.'}</p>
+        <p>{saveResult ? 'This certificate and its submitted learning content are published and available in the learner experience.' : stagedSubmission.metadata.dump_only ? 'Review the PDF filename and access prices before publishing.' : 'Review the lessons and questions before publishing.'}</p>
+        {stagedDump && <div className="single-cert-section">
+          <h3>Exam dump</h3>
+          <p>{stagedDump.name}</p>
+          <DumpPricingFields value={dumpPricing} onChange={setDumpPricing} disabled={busy}/>
+        </div>}
         <div className="public-preview">
           {coverImagePreview && <div className="public-preview-cover"><img src={coverImagePreview.url} alt={coverImagePreview.alt}/><div><span>YOUR ACTIVE PATH</span><h3>{draft.name || 'New certification'}</h3><p>This image will appear on the learner dashboard.</p></div></div>}
           <header><span>{draft.area || 'CERTIFICATION'}</span><h2>{draft.name || 'New certification'}</h2><p>{draft.exam_code}{draft.level ? ` · ${draft.level}` : ''}</p></header>
+          <AdminDumpOverview credentialId={draft.id} staged={stagedDump || stagedDumpSettings
+            ? { filename: stagedDump?.name ?? stagedDumpSettings?.filename ?? '', settings: stagedDumpSettings }
+            : undefined}/>
           {zipReviewQuestions.length > 0 && <section className="public-preview-quiz zip-question-review-preview">
             <h3>Imported questions to review <small>{zipReviewQuestions.length} · not ready for scoring</small></h3>
             <p>These review-only records are excluded from the mock-test bank and will not be saved for learners. Correct the missing or unsupported question content in the ZIP and upload it again when ready.</p>
@@ -797,6 +1036,7 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
               const isPublished = status === 'published' || publishedLessonIds.includes(topicId)
               return <article className="demo-html-preview-topic" key={`${lesson.slug}-${index}`}>
                 <div className="public-preview-badge">TOPIC {index + 1}</div>
+                {lesson.placement && <p className="pdf-topic-summary">{String(lesson.placement.lesson)} › {String(lesson.placement.concept)}</p>}
                 <h4>{String(lesson.topic_title ?? '')}</h4>
                 <b>{String(lesson.title ?? '')}</b>
                 {lesson.summary && <p className="pdf-topic-summary">{String(lesson.summary)}</p>}
@@ -807,10 +1047,14 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
             })}
           </section>
           <PublicQuizPreview questions={resultQuizQuestions.length ? resultQuizQuestions : draft.quiz_questions}/>
-          {draft.exam_questions.length > 0 && <AdminExamPreview examName={draft.name} examCode={draft.exam_code} questions={draft.exam_questions.map((question, index) => question.source_json ?? ({
+          {draft.exam_questions.length > 0 && <AdminExamPreview examName={draft.name} examCode={draft.exam_code} questions={(
+            stagedSubmission.metadata.practice_bank ? draft.exam_questions.filter(isPracticeQuestionReadyForBank) : draft.exam_questions
+          ).map((question, index) => ({
+            ...question.source_json,
             id: question.question_id ?? `admin-question-${index + 1}`,
             source_question_number: question.source_question_number ?? index + 1,
             type: question.question_type,
+            question_type: question.question_type,
             prompt: question.prompt,
             concept: question.concept,
             difficulty: question.difficulty,
@@ -830,7 +1074,7 @@ function CertificationOnboardForm({ initial, data, busy, onSave, onPublishLesson
           <article><b>Certificate</b><small>{titleOf(resultBody.certificate ?? resultBody.credential ?? resultBody)}</small></article>
           <article><b>Topics saved</b><small>{lessonPreview.map(item => String(item.topic_title ?? '')).join(', ')}</small></article>
           {resultQuizzes.map((quiz, index) => <article key={idOf(quiz) || index}><b>{titleOf(quiz) || 'Lesson quiz'}</b><small>{quiz.created ? 'New quiz created' : 'Existing quiz reused'}</small><span className="public-preview-draft">Published · available with its topic</span></article>)}
-          {draft.exam_questions.length > 0 && <article><b>Practice question bank</b><small>{resultPracticeBank ? `PUBLISHED · version ${resultPracticeBank.version ?? 1}` : 'Preview only · publishes when submitted'}</small>{saveResult && resultPracticeBank && <span>Available in Mock test</span>}</article>}
+          {draft.exam_questions.length > 0 && <article><b>Practice question bank</b><small>{!stagedSubmission.metadata.practice_bank ? 'Existing practice questions will be kept.' : resultPracticeBank ? `Published · version ${resultPracticeBank.version ?? 1}` : 'Preview only · publishes when submitted'}</small>{saveResult && resultPracticeBank && <span>Available in Mock test</span>}</article>}
         </div>
         {!saveResult && <div className="single-cert-submit staged-submit"><button type="button" disabled={busy} onClick={() => { const source = stagedSubmission.source; setStagedSubmission(null); setLessonPreview([]); setOnboardMode(source === 'zip' ? 'zip' : 'manual'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{stagedSubmission.source === 'zip' ? 'Back to ZIP upload' : 'Back to edit'}</button><button type="button" className="admin-primary" disabled={busy} onClick={() => void submitToBackend()}>{busy ? 'Submitting…' : 'Submit to backend'}</button><span>Only this action sends the certificate and files to the backend.</span></div>}
       </section>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, Code2, MessageCircle, Plus, RefreshCw, Search, ThumbsUp, Trophy, X } from 'lucide-react'
 import { apiRequest, profileAvatarUrl } from './api'
+import CourseImage from './CourseImage'
 import './public-landing.css'
 import './public-auth-modal.css'
 import './public-logos.css'
@@ -39,9 +40,8 @@ function CourseLogo({ provider, name }: { provider: string; name: string }) {
   return <span className="course-code-mark"><Code2 size={27}/></span>
 }
 function CourseMark({ course }: { course: PublicCourse }) {
-  return course.image_url
-    ? <img src={course.image_url} alt={course.image_alt || course.name} loading="lazy" onError={event => { event.currentTarget.hidden = true }}/>
-    : <CourseLogo provider={course.provider} name={course.name}/>
+  return <CourseImage src={course.image_url} alt={course.image_alt || course.name}
+    fallback={<CourseLogo provider={course.provider} name={course.name}/>}/>
 }
 function PublicAvatar({ name, imageUrl, className = '' }: { name: string; imageUrl?: string | null; className?: string }) {
   const source = profileAvatarUrl(imageUrl)

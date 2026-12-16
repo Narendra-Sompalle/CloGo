@@ -22,6 +22,8 @@ import { assessmentHistoryLink, assessmentUpgradeLink, explainAssessmentQuestion
 
 export type AdventureQuizProps = {
   topic: Topic
+  unit?: 'topic' | 'concept'
+  continueLabel?: string
   premiumActive?: boolean
   onAiUsageChanged: () => void
   passMark: number
@@ -39,6 +41,8 @@ export type AdventureQuizProps = {
 
 export default function AdventureQuiz({
   topic,
+  unit = 'topic',
+  continueLabel = 'Continue adventure',
   premiumActive,
   onAiUsageChanged,
   passMark,
@@ -110,6 +114,7 @@ export default function AdventureQuiz({
   }, [question, result, busy, selected, setSelected, onSubmit])
   const total = topic.questions.length
   const summaryAvailable = result?.summaryAvailable !== false
+  const conceptRetryFromTopic = unit === 'concept' && result?.passed === false
   const reviewAvailable = premiumActive && result?.reviewAvailable === true
   const percent = result
     ? (result.score / Math.max(1, result.total)) * 100
@@ -130,10 +135,10 @@ export default function AdventureQuiz({
           disabled={busy}
         >
           <ArrowLeft size={17} />
-          <span>Back to lesson</span>
+          <span>{unit === 'concept' ? 'Back to topics' : 'Back to lesson'}</span>
         </SpringButton>
         <span className="adv-kicker">
-          <BookOpen size={13} /> TOPIC QUIZ
+          <BookOpen size={13} /> {unit === 'concept' ? 'CONCEPT QUIZ' : 'TOPIC QUIZ'}
         </span>
       </div>
       <Progress value={result ? 100 : percent} label="Quiz progress" />
@@ -177,8 +182,8 @@ export default function AdventureQuiz({
               </b>
               .{' '}
               {result.passed
-                ? 'You’ve mastered this topic.'
-                : 'Review the lesson and try again.'}
+                ? `You’ve mastered this ${unit}.`
+                : unit === 'concept' ? 'Open the last topic and select Take quiz to try again.' : 'Review the lesson and try again.'}
             </p>
             <div className="adv-result-stats">
               <span>
@@ -198,7 +203,7 @@ export default function AdventureQuiz({
                 <b>{result.passed ? 'Mastered' : 'Keep going'}</b>
                 <small>
                   {result.passed
-                    ? '100 mastery XP per topic'
+                    ? (unit === 'concept' ? 'Concept quiz passed' : '100 mastery XP per topic')
                     : `Pass mark: ${result.passPercent}%`}
                 </small>
               </span>
@@ -207,19 +212,19 @@ export default function AdventureQuiz({
             <div className="adv-result-actions">
               <SpringButton
                 className="adv-primary"
-                onClick={!summaryAvailable ? onBack : result.passed ? onNext : onRetry}
+                onClick={!summaryAvailable || conceptRetryFromTopic ? onBack : result.passed ? onNext : onRetry}
               >
-                {!summaryAvailable ? 'Back to lesson' : result.passed ? 'Continue adventure' : 'Try again'}
+                {!summaryAvailable ? 'Back to reading' : conceptRetryFromTopic ? 'Back to topics' : result.passed ? continueLabel : 'Try again'}
                 {result.passed ? (
                   <ArrowRight size={17} />
-                ) : (
+                ) : conceptRetryFromTopic ? <ArrowLeft size={17} /> : (
                   <RotateCcw size={17} />
                 )}
               </SpringButton>
-              <SpringButton className="adv-secondary" onClick={onBack}>
+              {!conceptRetryFromTopic && <SpringButton className="adv-secondary" onClick={onBack}>
                 <BookOpen size={16} />
-                Review lesson
-              </SpringButton>
+                {unit === 'concept' ? 'Review topics' : 'Review lesson'}
+              </SpringButton>}
             </div>
             {reviewAvailable && <SpringButton
               className="adv-explanation-toggle"

@@ -17,6 +17,43 @@ const metadata = buildCertificateOnboardingMetadata({
 })
 const sampleFile = new File(['sample HTML lesson content'], 'cloud-concepts.html', { type: 'text/html' })
 
+test('roadmap upload sends an authenticated file and retains JSON field errors', async () => {
+  const originalFetch = globalThis.fetch
+  const file = new File(['{}'], 'roadmaps.json', { type: 'application/json' })
+  const details = { 'roadmaps.0.steps.0.url': 'URL scheme should be http or https' }
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, '/api/v1/content/certification-journeys/import')
+    assert.equal(init.method, 'POST')
+    assert.equal(init.credentials, 'include')
+    assert.equal(init.headers['Content-Type'], undefined)
+    assert.equal(init.body.get('file').name, 'roadmaps.json')
+    return Response.json({ error: { code: 'invalid_roadmap_import', message: 'Check the JSON file.', details } }, { status: 422 })
+  }
+  try {
+    await assert.rejects(api.importJourneys(file), error => {
+      assert.ok(error instanceof ApiError)
+      assert.deepEqual(error.fieldErrors, details)
+      return true
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('certificate edits can retain the published bank even if the editor has incomplete practice data', () => {
+  const savedCourse = {
+    id: 'credential-1', provider_id: 'provider-1', name: 'Azure Fundamentals', exam_code: 'AZ-900',
+    area: 'Cloud', level: 'Foundation', url: '', prerequisite_id: '', path_id: 'path-1',
+    exam_id: 'exam-1', question_set_id: 'bank-1', practice_version: 3,
+    learning_topics: [], quiz_questions: [],
+    exam_questions: [{ prompt: 'Pick a response.', concept: 'Cloud', difficulty: 'easy', question_type: 'dropdown', options: [], answers: [], topic_title: '', source_page: '' }],
+  }
+  const update = buildCertificateOnboardingMetadata(savedCourse, { includePracticeBank: false })
+  assert.equal('practice_bank' in update, false)
+  assert.equal(update.certificate.name, 'Azure Fundamentals')
+  assert.equal(buildCertificateOnboardingMetadata(savedCourse).practice_bank.question_set_id, 'bank-1')
+})
+
 test('onboarding metadata matches the backend contract and excludes rejected keys', () => {
   assert.deepEqual(Object.keys(metadata.certificate).sort(), ['area', 'code', 'level', 'name', 'provider_id', 'url'])
   // The backend supplies its default certificate status for this onboarding form.

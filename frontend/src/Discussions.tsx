@@ -144,5 +144,26 @@ export function DiscussionModeration() {
   const [loading, setLoading] = useState(true), [working, setWorking] = useState(false), [error, setError] = useState('')
   useEffect(() => { let live = true; setLoading(true); setError(''); void discussionApi.reports(offset).then(value => { if (live) setPage(value) }).catch(reason => { if (live) setError(failure(reason)) }).finally(() => { if (live) setLoading(false) }); return () => { live = false } }, [offset, refresh])
   const resolve = async (id: string, remove: boolean) => { if (working) return; setWorking(true); setError(''); try { await discussionApi.resolve(id, remove); setRefresh(value => value + 1) } catch (reason) { setError(failure(reason)) } finally { setWorking(false) } }
-  return <section className="discussions"><h1>Discussion moderation</h1><p>Review community reports. Removing a question also hides its answers.</p>{error && <p className="discussion-error" role="alert">{error}</p>}<button className="button subtle-button" disabled={loading || working} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={15}/>Refresh reports</button>{loading ? <p role="status">Loading reports…</p> : !page.items.length ? <div className="discussion-empty"><h2>No open reports</h2></div> : page.items.map(report => <article className="discussion-card" key={report.id}><h2>{report.title}</h2><div className="discussion-content"><MarkdownMessage content={report.body}/></div><p className="discussion-report-reason">{report.reason}</p>{report.removed && <p>This post has already been removed.</p>}<div className="discussion-actions"><button className="button subtle-button" disabled={working} onClick={() => void resolve(report.id, false)}>Keep post and resolve</button><button className="button primary" disabled={working || report.removed} onClick={() => void resolve(report.id, true)}>Remove post and resolve</button></div></article>)}<DiscussionPaging offset={offset} next={page.next_offset} disabled={loading || working} onChange={setOffset}/></section>
+  return <section className="admin-panel discussions admin-discussion-reports">
+    <div className="admin-panel-heading">
+      <div><h2>Discussion moderation</h2><p>Removing a question also hides its answers.</p></div>
+      <button type="button" className="admin-refresh" disabled={loading || working} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={15}/>Refresh reports</button>
+    </div>
+    {error && <div className="admin-alert error" role="alert">{error}</div>}
+    {loading ? <p role="status">Loading reports…</p> : !page.items.length && !error ? (
+      <div className="discussion-empty"><MessageCircle size={24} aria-hidden="true"/><h3>No open reports</h3></div>
+    ) : page.items.map(report => (
+      <article className="discussion-card" key={report.id}>
+        <h3>{report.title}</h3>
+        <div className="discussion-content"><MarkdownMessage content={report.body}/></div>
+        <p className="discussion-report-reason">{report.reason}</p>
+        {report.removed && <p>This post has already been removed.</p>}
+        <div className="discussion-actions">
+          <button type="button" disabled={working} onClick={() => void resolve(report.id, false)}>Keep post and resolve</button>
+          <button type="button" className="danger" disabled={working || report.removed} onClick={() => void resolve(report.id, true)}>Remove post and resolve</button>
+        </div>
+      </article>
+    ))}
+    {(offset > 0 || page.next_offset !== null) && <DiscussionPaging offset={offset} next={page.next_offset} disabled={loading || working} onChange={setOffset}/>}
+  </section>
 }

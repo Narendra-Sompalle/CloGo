@@ -1,4 +1,6 @@
 """A course's later stops cannot be completed before earlier topic quiz passes."""
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -93,3 +95,30 @@ def test_saved_lesson_and_quiz_resume_cannot_skip_a_locked_stop(db_factory):
     with db_factory() as db:
         saved = put_resume(learner_id, ResumeIn(path_id=path_id, topic_id=topics[1][0], activity_type='lesson'), db)
         assert saved['topic_id'] == topics[1][0]
+
+
+def test_lesson_resume_is_kept_for_each_course_after_five_days(db_factory):
+    from app.api.routes.learner_profile import ResumeIn, put_resume
+
+    learner_id, path_id, topics = seed_course(db_factory)
+    answer(db_factory, learner_id, path_id, topics[0])
+    first_topic, second_topic = topics[0][0], topics[1][0]
+    with db_factory() as db:
+        put_resume(learner_id, ResumeIn(path_id=path_id, topic_id=second_topic, activity_type="lesson"), db)
+        visit = db.scalar(select(m.LearningActivity).where(
+            m.LearningActivity.learner_id == learner_id, m.LearningActivity.event_type == "topic_opened",
+        ))
+        visit.occurred_at = datetime.now(timezone.utc) - timedelta(days=5)
+        db.add(m.CertificationPath(
+            id="another-course", slug="another-course", provider_id="completion-provider",
+            name="Another course", description="Summary", level="beginner", estimated_hours=1,
+        ))
+        db.flush()
+        db.add(m.PathTopic(path_id="another-course", topic_id=first_topic, position=0))
+        db.commit()
+        put_resume(learner_id, ResumeIn(path_id="another-course", topic_id=first_topic, activity_type="lesson"), db)
+    with db_factory() as db:
+        assert get_progress(learner_id, db=db)["last_lesson_topics"] == {
+            path_id: second_topic, "another-course": first_topic,
+        }
+        assert get_progress(learner_id, path_id, db)["last_lesson_topics"] == {path_id: second_topic}

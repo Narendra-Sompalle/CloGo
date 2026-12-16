@@ -39,7 +39,7 @@ def test_learner_catalog_hides_published_paths_without_a_certificate(db_factory)
     with db_factory() as db:
         _orphan_published_path(db)
 
-        result = learning_catalog(db)
+        result = learning_catalog(db=db)
 
         assert result["paths"] == []
 

@@ -5,6 +5,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlparse
+from typing import Protocol
 
 import httpx
 from fastapi import HTTPException
@@ -23,6 +24,19 @@ def configured_provider() -> bool:
         and settings.razorpay_key_secret
         and settings.razorpay_webhook_secret
     )
+
+
+def dump_checkout_mode() -> str | None:
+    """Local test checkout can verify through Razorpay without a webhook."""
+    key = settings.razorpay_key_id or ""
+    if settings.payment_provider != "razorpay" or not settings.razorpay_key_secret:
+        return None
+    if key.startswith("rzp_test_"):
+        local = urlparse(settings.oauth_frontend_url).hostname in {"localhost", "127.0.0.1", "::1"}
+        return "test" if local or configured_provider() else None
+    if key.startswith("rzp_live_") and configured_provider():
+        return "live"
+    return None
 
 
 def check_supported(payment_method: str, currency: str) -> None:
@@ -45,7 +59,18 @@ def verify_webhook_signature(raw_body: bytes, signature: str | None) -> bool:
     return hmac.compare_digest(expected, signature.strip())
 
 
-def _payment_link_payload(purchase: m.AITokenPurchase, learner_email: str, package_name: str, product_name: str = 'AI tokens') -> dict:
+class HostedPaymentOrder(Protocol):
+    @property
+    def id(self) -> uuid.UUID: ...
+    @property
+    def amount_minor(self) -> int: ...
+    @property
+    def currency(self) -> str: ...
+    @property
+    def payment_method(self) -> str: ...
+
+
+def _payment_link_payload(purchase: HostedPaymentOrder, learner_email: str, package_name: str, product_name: str = 'AI tokens') -> dict:
     payload = {
         "amount": purchase.amount_minor,
         "currency": purchase.currency,
@@ -81,10 +106,18 @@ def _payment_link_payload(purchase: m.AITokenPurchase, learner_email: str, packa
     return payload
 
 
-async def create_provider_checkout(purchase: m.AITokenPurchase, learner_email: str, package_name: str, product_name: str = 'AI tokens') -> dict:
-    if not configured_provider():
+async def create_provider_checkout(
+    purchase: HostedPaymentOrder, learner_email: str, package_name: str, product_name: str = 'AI tokens',
+    *, callback_url: str | None = None, expires_at: datetime | None = None, for_exam_dump: bool = False,
+) -> dict:
+    provider_ready = dump_checkout_mode() is not None if for_exam_dump else configured_provider()
+    if not provider_ready:
         raise HTTPException(503, {"code": "PAYMENTS_UNAVAILABLE", "message": "Razorpay checkout is not configured on this server."})
     payload = _payment_link_payload(purchase, learner_email, package_name, product_name)
+    if callback_url:
+        payload.update(callback_url=callback_url, callback_method="get")
+    if expires_at:
+        payload["expire_by"] = int(expires_at.timestamp())
     base_url = settings.razorpay_api_base_url.rstrip("/")
     if urlparse(base_url).scheme != "https":
         raise HTTPException(503, {"code": "PAYMENTS_UNAVAILABLE", "message": "The configured payment API must use HTTPS."})
@@ -130,6 +163,11 @@ def process_razorpay_webhook(db: Session, event_id: str, raw_body: bytes, signat
     event_type = body.get("event")
     if not isinstance(event_type, str) or not event_id or len(event_id) > 255:
         raise HTTPException(400, {"code": "INVALID_WEBHOOK", "message": "Webhook event ID and type are required."})
+
+    from app.services.exam_dumps import process_dump_event
+    dump_result = process_dump_event(db, body)
+    if dump_result is not None:
+        return dump_result
 
     from app.services.coin_payments import process_coin_event
     coin_result = process_coin_event(db, event_id, body)

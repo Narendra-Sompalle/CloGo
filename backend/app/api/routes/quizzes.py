@@ -1,15 +1,20 @@
 import logging
 import uuid
 from datetime import datetime, timezone
+from itertools import islice, zip_longest
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app import models as m
-from app.services.topic_access import require_topic_unlocked
+from app.services.course_concepts import course_concepts, path_memberships
+from app.services.topic_access import (
+    mastered_topic_ids, read_topic_ids, require_concept_unlocked, require_section_unlocked, require_topic_unlocked,
+)
 from app.services.subscriptions import premium_expiry, require_premium
 from app.core.config import settings
 from app.database.session import get_db
 from app.schemas import AttemptIn, QuizDetail, QuizOut
+from app.schemas.quizzes import MAX_QUIZ_ANSWERS
 from app.api.dependencies import (
     learner_or_404, page, require_cookie_owned_learner_request, write_enabled,
 )
@@ -53,10 +58,14 @@ def quiz_detail(quiz_id: uuid.UUID, db: Session = Depends(get_db)):
         .where(m.Question.quiz_id == quiz_id, m.Question.status == "published")
         .order_by(m.Question.position)
     ).all()
+    return _quiz_detail(db, quiz, qs)
+
+
+def _quiz_detail(db, quiz, questions, title=None):
     return {
         "id": quiz.id,
         "topic_id": quiz.topic_id,
-        "title": quiz.title,
+        "title": title or quiz.title,
         "status": quiz.status,
         "version": quiz.version,
         "pass_percent": settings.pass_percent,
@@ -73,9 +82,59 @@ def quiz_detail(quiz_id: uuid.UUID, db: Session = Depends(get_db)):
                     .order_by(m.QuestionOption.position)
                 ).all(),
             }
-            for q in qs
+            for q in questions
         ],
     }
+
+
+def _concept_quiz(db, learner_id, path_id, concept_id, memberships, section_title=None):
+    concepts = course_concepts(memberships)
+    concept = next((item for item in concepts if item.id == concept_id), None)
+    path = db.get(m.CertificationPath, path_id)
+    if concept is None or path is None or not path.is_published:
+        raise HTTPException(404, "Concept not found in this course")
+    if section_title is None and len(concept.sections) == 1:
+        section_title = next(iter(concept.sections))
+    if section_title not in concept.sections:
+        raise HTTPException(404, "Open a concept card to take its quiz.")
+    topic_ids = concept.sections[section_title]
+    mastered_topic_set = mastered_topic_ids(db, learner_id, path_id)
+    require_concept_unlocked(concepts, concept, mastered_topic_set)
+    require_section_unlocked(concept, section_title, mastered_topic_set)
+    read = read_topic_ids(db, learner_id, path_id) | mastered_topic_set
+    if not set(topic_ids) <= read:
+        raise HTTPException(409, "Mark each topic as read before taking this concept quiz.")
+
+    banks = {}
+    for quiz, question in db.execute(
+        select(m.Quiz, m.Question).join(m.Question, m.Question.quiz_id == m.Quiz.id)
+        .where(m.Quiz.topic_id.in_(topic_ids), m.Quiz.status == "published", m.Question.status == "published")
+        .order_by(m.Quiz.created_at.desc(), m.Quiz.id, m.Question.position, m.Question.id)
+    ):
+        chosen, questions = banks.setdefault(quiz.topic_id, (quiz, []))
+        if chosen.id == quiz.id:
+            questions.append(question)
+    ordered = [banks[topic_id] for topic_id in topic_ids if topic_id in banks]
+    if not ordered:
+        raise HTTPException(404, "No published questions are available for this concept yet.")
+    # Round-robin keeps each topic represented when the quiz reaches the answer limit.
+    questions = (question for batch in zip_longest(*(items for _, items in ordered))
+                 for question in batch if question is not None)
+    completes_group = bool(set(concept.topic_ids) - mastered_topic_set) and (
+        set(concept.topic_ids) <= mastered_topic_set | set(topic_ids)
+    )
+    return concept, section_title, ordered[0][0], list(islice(questions, MAX_QUIZ_ANSWERS)), completes_group
+
+
+@router.get("/api/v1/learners/{learner_id}/courses/{path_id}/concepts/{concept_id}/quiz",
+            response_model=QuizDetail, tags=["quizzes"],
+            dependencies=[Depends(require_cookie_owned_learner_request)])
+def concept_quiz_detail(learner_id: uuid.UUID, path_id: str, concept_id: str, db: Session = Depends(get_db),
+                        section_title: str | None = None):
+    concept, section, quiz, questions, _ = _concept_quiz(
+        db, learner_id, path_id, concept_id, path_memberships(db, path_id), section_title
+    )
+    return _quiz_detail(db, quiz, questions, section or concept.title)
 
 
 @router.post("/api/v1/quizzes/{quiz_id}/attempts", tags=["quizzes"], status_code=201,
@@ -92,19 +151,11 @@ def submit_attempt(
     quiz = db.get(m.Quiz, quiz_id)
     if not quiz or quiz.status != "published":
         raise HTTPException(404, "Quiz not found")
-    questions = db.scalars(
-        select(m.Question).where(
-            m.Question.quiz_id == quiz_id, m.Question.status == "published"
-        ).order_by(m.Question.position, m.Question.id)
-    ).all()
-    if not questions:
-        raise HTTPException(422, "This quiz has no published questions")
-    supplied = {a.question_id: a.option_id for a in payload.answers}
-    if len(supplied) != len(payload.answers) or set(supplied) != {
-        q.id for q in questions
-    }:
-        raise HTTPException(422, "Submit exactly one answer for each quiz question")
-    resume = db.get(m.LearnerResume, learner_id)
+    if payload.concept_id and (not payload.path_id or payload.attempt_id):
+        raise HTTPException(422, "Start the concept quiz from its course.")
+    if payload.section_title is not None and not payload.concept_id:
+        raise HTTPException(422, "Start the concept quiz from its course.")
+    resume = db.get(m.LearnerResume, learner_id) if not payload.concept_id else None
     if payload.attempt_id is not None:
         if resume is None or resume.attempt_id != payload.attempt_id or resume.quiz_id != quiz_id:
             raise HTTPException(404, "Quiz attempt not found")
@@ -119,12 +170,32 @@ def submit_attempt(
             m.PathTopic.topic_id == quiz.topic_id,
         )
     )
-    if path_id:
-        if not db.get(m.PathTopic, (path_id, quiz.topic_id)):
-            raise HTTPException(
-                422, "The quiz topic does not belong to the supplied path"
-            )
-        require_topic_unlocked(db, learner_id, path_id, quiz.topic_id)
+    memberships = path_memberships(db, path_id) if path_id else []
+    concept = None
+    section_title = None
+    completes_group = False
+    if payload.concept_id:
+        db.execute(select(m.Learner.id).where(m.Learner.id == learner_id).with_for_update())
+        concept, section_title, anchor_quiz, questions, completes_group = _concept_quiz(
+            db, learner_id, path_id, payload.concept_id, memberships, payload.section_title
+        )
+        if anchor_quiz.id != quiz_id:
+            raise HTTPException(409, "The quiz has changed. Reopen the concept quiz.")
+    else:
+        if path_id:
+            if not any(link.topic_id == quiz.topic_id for link in memberships):
+                raise HTTPException(422, "The quiz topic does not belong to the supplied path")
+            if course_concepts(memberships):
+                raise HTTPException(409, "Take the concept quiz from the course roadmap.")
+            require_topic_unlocked(db, learner_id, path_id, quiz.topic_id, memberships)
+        questions = db.scalars(select(m.Question).where(
+            m.Question.quiz_id == quiz_id, m.Question.status == "published"
+        ).order_by(m.Question.position, m.Question.id)).all()
+    if not questions:
+        raise HTTPException(422, "This quiz has no published questions")
+    supplied = {a.question_id: a.option_id for a in payload.answers}
+    if set(supplied) != {q.id for q in questions}:
+        raise HTTPException(422, "Submit exactly one answer for each quiz question")
     attempt = m.QuizAttempt(
         id=payload.attempt_id or uuid.uuid4(),
         learner_id=learner_id,
@@ -180,8 +251,12 @@ def submit_attempt(
         c[1] += 1
         c[0] += int(not correct)
     attempt.passed = attempt.score / len(questions) * 100 >= settings.pass_percent
-    attempt.review_snapshot = {"title": quiz.title, "version": quiz.version, "path_id": path_id,
+    assessment_title = (section_title or concept.title) if concept else None
+    attempt.review_snapshot = {"title": f"{assessment_title} quiz" if assessment_title else quiz.title, "version": quiz.version, "path_id": path_id,
                                "pass_threshold": settings.pass_percent, "questions": review}
+    assessed_topics = concept.sections[section_title] if concept else [quiz.topic_id]
+    if concept:
+        attempt.review_snapshot.update(concept_id=concept.id, section_title=section_title, concept_topic_ids=assessed_topics)
     if path_id:
         enrollment = db.get(m.LearnerPath, (learner_id, path_id))
         if not enrollment:
@@ -192,41 +267,40 @@ def submit_attempt(
             db.add(enrollment)
         else:
             enrollment.last_activity_at = datetime.now(timezone.utc)
-        progress = db.get(m.TopicProgress, (learner_id, path_id, quiz.topic_id))
-        if progress:
-            if attempt.passed or progress.status != "mastered":
-                progress.status = "mastered" if attempt.passed else "needs_review"
-        else:
-            db.add(
-                m.TopicProgress(
+        for topic_id in assessed_topics:
+            progress = db.get(m.TopicProgress, (learner_id, path_id, topic_id))
+            if progress:
+                if attempt.passed or progress.status != "mastered":
+                    progress.status = "mastered" if attempt.passed else "needs_review"
+            else:
+                db.add(m.TopicProgress(
                     learner_id=learner_id,
                     path_id=path_id,
-                    topic_id=quiz.topic_id,
+                    topic_id=topic_id,
                     status="mastered" if attempt.passed else "needs_review",
-                )
-            )
+                ))
     db.add(
         m.LearningActivity(
             learner_id=learner_id,
             path_id=path_id,
             topic_id=quiz.topic_id,
             event_type="quiz_attempted",
-            label=f"{'Mastered' if attempt.passed else 'Reviewed'} topic quiz",
+            label=f"{'Mastered' if attempt.passed else 'Reviewed'} {assessment_title or 'topic quiz'}",
         )
     )
-    for concept, (incorrect, total) in counts.items():
+    for question_concept, (incorrect, total) in counts.items():
         insight = db.scalar(
             select(m.LearnerTopicInsight).where(
                 m.LearnerTopicInsight.learner_id == learner_id,
                 m.LearnerTopicInsight.topic_id == quiz.topic_id,
-                m.LearnerTopicInsight.concept == concept,
+                m.LearnerTopicInsight.concept == question_concept,
             )
         )
         if not insight:
             insight = m.LearnerTopicInsight(
                 learner_id=learner_id,
                 topic_id=quiz.topic_id,
-                concept=concept,
+                concept=question_concept,
                 incorrect_count=0,
                 total_count=0,
                 mastery_score=0,
@@ -253,9 +327,13 @@ def submit_attempt(
     if path_id and attempt.passed:
         from app.services.coins import award_section
         from app.services.level_rewards import level_number, reward_view
+        from app.services.xp import award_concept
         previous_earned = db.scalar(select(m.CoinWallet.earned).where(
             m.CoinWallet.learner_id == learner_id)) or 0
-        xp_awarded = award_section(db, learner_id, path_id, quiz.topic_id)
+        if concept:
+            xp_awarded = award_concept(db, learner_id, path_id, concept.id) if completes_group else 0
+        else:
+            xp_awarded = award_section(db, learner_id, path_id, quiz.topic_id)
         target_level = level_number(previous_earned + xp_awarded) if xp_awarded else level_number(previous_earned)
         if xp_awarded and target_level > level_number(previous_earned) and target_level >= 8:
             reward = db.scalar(select(m.LevelReward).where(
@@ -280,7 +358,7 @@ def submit_attempt(
             )
             certificate = None
     premium = premium_expiry(db, learner_id) is not None
-    show_score = premium or attempt.total_questions > 1
+    show_score = bool(concept) or premium or attempt.total_questions > 1
     db.commit()
     return {
         "attempt_id": str(attempt.id),
@@ -293,6 +371,7 @@ def submit_attempt(
         "review_available": premium,
         "summary_available": show_score,
         "certificate": _completion_summary(certificate),
+        "mastered_topic_ids": assessed_topics if attempt.passed and path_id else [],
         "xp_awarded": xp_awarded,
         "level_reward": level_reward,
     }

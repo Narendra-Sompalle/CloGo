@@ -41,12 +41,21 @@ def topic_key(path_id, topic_id):
 
 
 def award_topic(db, learner_id, path_id, topic_id, occurred_at=None):
+    return _award_mastery(db, learner_id, path_id, topic_key(path_id, topic_id), "topic_mastery",
+                          topic_id, occurred_at)
+
+
+def award_concept(db, learner_id, path_id, concept_id):
+    key = "concept:" + hashlib.sha256(json.dumps([path_id, concept_id]).encode()).hexdigest()
+    return _award_mastery(db, learner_id, path_id, key, "concept_mastery")
+
+
+def _award_mastery(db, learner_id, path_id, key, source_type, topic_id=None, occurred_at=None):
     from app.services import coins
     learner = db.get(m.Learner, learner_id)
     if learner is None or learner.is_demo:
         return 0
     wallet = coins.locked_wallets(db, [learner_id])[learner_id]
-    key = topic_key(path_id, topic_id)
     if db.scalar(select(m.LearnerXPGrant.id).where(
         m.LearnerXPGrant.learner_id == learner_id, m.LearnerXPGrant.source_key == key,
     )):
@@ -60,11 +69,11 @@ def award_topic(db, learner_id, path_id, topic_id, occurred_at=None):
         # without its matching mastery-grant row. Treat the transaction as
         # authoritative so retrying a completed quiz never inserts it twice.
         db.add(m.LearnerXPGrant(learner_id=learner_id, source_key=key,
-            source_type='topic_mastery', xp_delta=TOPIC_XP, course_id=path_id,
+            source_type=source_type, xp_delta=TOPIC_XP, course_id=path_id,
             topic_id=topic_id))
         db.flush()
         return 0
-    grant = m.LearnerXPGrant(learner_id=learner_id, source_key=key, source_type='topic_mastery',
+    grant = m.LearnerXPGrant(learner_id=learner_id, source_key=key, source_type=source_type,
         xp_delta=TOPIC_XP, course_id=path_id, topic_id=topic_id)
     if occurred_at is not None:
         grant.created_at = occurred_at
@@ -80,6 +89,7 @@ def sync_mastery(db, learner_id):
     passed_at = select(func.min(m.QuizAttempt.attempted_at)).where(
         m.QuizAttempt.learner_id == learner_id, m.QuizAttempt.topic_id == m.TopicProgress.topic_id,
         m.QuizAttempt.passed.is_(True), m.QuizAttempt.total_questions > 0,
+        m.QuizAttempt.review_snapshot["concept_id"].as_string().is_(None),
     ).correlate(m.TopicProgress).scalar_subquery()
     rows = db.execute(select(m.TopicProgress.path_id, m.TopicProgress.topic_id, passed_at).where(
         m.TopicProgress.learner_id == learner_id, m.TopicProgress.status != 'not_started',

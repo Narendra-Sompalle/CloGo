@@ -1,0 +1,309 @@
+{
+  "schema_version": 1,
+  "provider": {
+    "slug": "google-cloud",
+    "name": "Google Cloud"
+  },
+  "roadmaps": [
+    {
+      "id": "gcp-engineer",
+      "area": "Cloud & infrastructure",
+      "role": "Cloud Engineer",
+      "title": "Start with Google Cloud engineering",
+      "summary": "Learn the platform, then deploy, secure, and operate cloud projects.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional overview; Google lists no exam prerequisite.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Associate Cloud Engineer",
+          "exam": "Associate",
+          "note": "Deploy and secure applications, services, and infrastructure on Google Cloud.",
+          "url": "https://cloud.google.com/learn/certification/cloud-engineer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-architect",
+      "area": "Architecture",
+      "role": "Cloud Architect",
+      "title": "Grow into Google Cloud architecture",
+      "summary": "Build cloud vocabulary, then advance to designing and managing enterprise solutions.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional cloud foundation; no prerequisite is required.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Cloud Architect",
+          "exam": "Professional",
+          "note": "For experienced practitioners designing business-aligned Google Cloud systems.",
+          "url": "https://cloud.google.com/learn/certification/cloud-architect",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-database",
+      "area": "Data & databases",
+      "role": "Database Engineer",
+      "title": "Build a Google Cloud database engineering path",
+      "summary": "Prepare to design, migrate, and operate cloud database solutions.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional foundation for learners who are new to this provider.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Cloud Database Engineer",
+          "exam": "Professional",
+          "note": "Validate database design, migration, and operations skills on Google Cloud.",
+          "url": "https://cloud.google.com/learn/certification/cloud-database-engineer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-developer",
+      "area": "Application development",
+      "role": "Cloud Developer",
+      "title": "Build applications on Google Cloud",
+      "summary": "Develop and deploy scalable applications using Google Cloud services.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional platform overview.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Cloud Developer",
+          "exam": "Professional",
+          "note": "For developers building scalable applications on Google Cloud.",
+          "url": "https://cloud.google.com/learn/certification/cloud-developer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-data",
+      "area": "Data engineering",
+      "role": "Data Engineer",
+      "title": "Build a Google Cloud data path",
+      "summary": "Start with data fundamentals, then specialize in production data systems.",
+      "steps": [
+        {
+          "name": "Associate Data Practitioner",
+          "exam": "Associate",
+          "note": "Optional starting point for data concepts and Google Cloud tools.",
+          "url": "https://cloud.google.com/learn/certification/data-practitioner",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Data Engineer",
+          "exam": "Professional",
+          "note": "Design, build, and operationalize data processing systems.",
+          "url": "https://cloud.google.com/learn/certification/data-engineer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-devops",
+      "area": "DevOps & reliability",
+      "role": "Cloud DevOps Engineer",
+      "title": "Build a Google Cloud DevOps path",
+      "summary": "Learn cloud operations, then specialize in delivery, reliability, observability, and cost.",
+      "steps": [
+        {
+          "name": "Associate Cloud Engineer",
+          "exam": "Associate",
+          "note": "Optional hands-on foundation; Google lists no exam prerequisite.",
+          "url": "https://cloud.google.com/learn/certification/cloud-engineer",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Cloud DevOps Engineer",
+          "exam": "Professional",
+          "note": "The English exam update launches November 23, 2026; check the current exam guide before booking.",
+          "url": "https://cloud.google.com/learn/certification/cloud-devops-engineer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-security",
+      "area": "Security",
+      "role": "Cloud Security Engineer",
+      "title": "Specialize in Google Cloud security",
+      "summary": "Develop expertise in designing, implementing, and managing secure cloud infrastructure.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional foundation for learners who are new to this provider.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Cloud Security Engineer",
+          "exam": "Professional",
+          "note": "Validate cloud security design and implementation skills.",
+          "url": "https://cloud.google.com/learn/certification/cloud-security-engineer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-network",
+      "area": "Networking",
+      "role": "Cloud Network Engineer",
+      "title": "Specialize in Google Cloud networking",
+      "summary": "Design, implement, and manage Google Cloud network architectures.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional foundation for learners who are new to this provider.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Cloud Network Engineer",
+          "exam": "Professional",
+          "note": "Validate network design and implementation skills.",
+          "url": "https://cloud.google.com/learn/certification/cloud-network-engineer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-ml",
+      "area": "AI & machine learning",
+      "role": "Machine Learning Engineer",
+      "title": "Move into Google Cloud machine learning",
+      "summary": "Build and operationalize machine learning solutions on Google Cloud.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional foundation for learners who are new to this provider.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Machine Learning Engineer",
+          "exam": "Professional",
+          "note": "Design, build, productionize, and optimize ML models and AI solutions.",
+          "url": "https://cloud.google.com/learn/certification/machine-learning-engineer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-secops",
+      "area": "Security",
+      "role": "Security Operations Engineer",
+      "title": "Specialize in Google Cloud security operations",
+      "summary": "Develop threat detection, investigation, and response skills with Google Cloud security tools.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional foundation for learners who are new to this provider.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Professional Security Operations Engineer",
+          "exam": "Professional",
+          "note": "A refreshed English exam launches November 24, 2026; check the latest guide before booking.",
+          "url": "https://cloud.google.com/learn/certification/security-operations-engineer",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-workspace",
+      "area": "Workspace administration",
+      "role": "Workspace Administrator",
+      "title": "Build a Google Workspace administration path",
+      "summary": "Build practical administration skills for Google Workspace.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional foundation for learners who are new to this provider.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Associate Google Workspace Administrator",
+          "exam": "Associate",
+          "note": "Current Workspace certification; check Google Cloud for current exam details.",
+          "url": "https://cloud.google.com/learn/certification/associate-google-workspace-administrator",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "gcp-genai-leader",
+      "area": "AI & machine learning",
+      "role": "Generative AI Leader",
+      "title": "Build Google Cloud generative AI leadership skills",
+      "summary": "Understand generative AI concepts, Google Cloud offerings, and responsible adoption strategies.",
+      "steps": [
+        {
+          "name": "Cloud Digital Leader",
+          "exam": "Foundational",
+          "note": "Optional foundation for learners who are new to this provider.",
+          "url": "https://cloud.google.com/learn/certification/cloud-digital-leader",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Generative AI Leader",
+          "exam": "Foundational",
+          "note": "Business-level certification; no technical prerequisites are required.",
+          "url": "https://cloud.google.com/learn/certification/generative-ai-leader",
+          "optional": false,
+          "required": false
+        }
+      ]
+    }
+  ]
+}

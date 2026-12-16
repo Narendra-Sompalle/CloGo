@@ -8,6 +8,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app import models as m
 from app.services.challenge_practice import score_answer
+from app.services.course_concepts import course_concepts, path_memberships
+from app.services.topic_access import mastered_attempts_by_topic, mastered_topic_ids
 
 WELCOME = 0
 SECTION_REWARD = 100
@@ -33,16 +35,20 @@ def award_section(db, learner_id, path_id, topic_id):
 
 
 def adventure_checkpoints(db, learner_id, path_id):
-    """Every three published topics unlock a one-time bonus, verified from graded attempts."""
+    """Every three completed road stops unlock a one-time bonus."""
     import hashlib
     path = db.get(m.CertificationPath, path_id)
     if path is None or not path.is_published:
         raise HTTPException(404, 'Learning path not found')
-    topics = db.scalars(select(m.PathTopic.topic_id).where(m.PathTopic.path_id == path_id)
-        .order_by(m.PathTopic.position)).all()
-    passed = set(db.scalars(select(m.QuizAttempt.topic_id).where(
-        m.QuizAttempt.learner_id == learner_id, m.QuizAttempt.passed.is_(True),
-        m.QuizAttempt.topic_id.in_(topics))).all())
+    memberships = path_memberships(db, path_id)
+    concepts = course_concepts(memberships)
+    if concepts:
+        mastered = mastered_topic_ids(db, learner_id, path_id)
+        topics = [concept.id for concept in concepts]
+        passed = {concept.id for concept in concepts if set(concept.topic_ids) <= mastered}
+    else:
+        topics = [link.topic_id for link in memberships]
+        passed = mastered_attempts_by_topic(db, learner_id, path_id).keys()
     enrolled = db.get(m.LearnerPath, (learner_id, path_id)) is not None
     keys = {topic_id: 'adventure:' + hashlib.sha256(f'{learner_id}:{path_id}:{topic_id}'.encode()).hexdigest()
             for topic_id in topics[2::3]}
@@ -66,7 +72,7 @@ def claim_adventure_checkpoint(db, learner_id, path_id, topic_id):
     if checkpoint['claimed']:
         return {'xp_awarded': 0, 'already_claimed': True}
     if not checkpoint['eligible']:
-        raise HTTPException(409, 'Pass the preceding topic quizzes to unlock this bonus chest')
+        raise HTTPException(409, 'Complete the preceding road stops to unlock this bonus chest')
     entry(db, wallet, 'adventure_bonus', checkpoint['_key'], balance=ADVENTURE_BONUS,
           earned=ADVENTURE_BONUS, course_id=path_id)
     collect_debt(db, wallet, 'debt:' + checkpoint['_key'])

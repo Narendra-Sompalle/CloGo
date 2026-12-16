@@ -5,10 +5,11 @@ import type { AdventureScreen } from './types'
 import HomeCourses from './HomeCourses'
 import type { CertificationRecommendation } from '../api'
 
-export default function AdventureDashboard({ path, catalog, onPath, progress, certificates, error, onNavigate, recommendations }: {
+export default function AdventureDashboard({ path, catalog, onPath, onResume, progress, certificates, error, onNavigate, recommendations }: {
   path: Certification
   catalog: Certification[]
   onPath: (id: string) => void
+  onResume: (id: string) => void
   progress: LearnerProgress
   certificates?: CourseCertificate[]
   error: string
@@ -27,6 +28,7 @@ export default function AdventureDashboard({ path, catalog, onPath, progress, ce
           activePathId={path.id}
           certificates={certificates}
           onPath={onPath}
+          onResume={onResume}
         />
       </motion.div>
 

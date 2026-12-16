@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "provider": {
+    "slug": "microsoft-azure",
+    "name": "Microsoft Azure"
+  },
+  "roadmaps": [
+    {
+      "id": "azure-ai",
+      "area": "AI & machine learning",
+      "role": "AI Engineer",
+      "title": "Learn Azure AI and agent development",
+      "summary": "Start with AI fundamentals, then build and operate AI apps and agents on Azure.",
+      "steps": [
+        {
+          "name": "Azure AI Fundamentals",
+          "exam": "AI-901",
+          "note": "Optional foundation in AI concepts and Azure AI services.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-fundamentals/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Azure AI Apps and Agents Developer Associate",
+          "exam": "AI-103",
+          "note": "Develop AI applications and agents with Microsoft Foundry and Azure services.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-apps-and-agents-developer-associate/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "azure-data",
+      "area": "Data engineering",
+      "role": "Data Engineer",
+      "title": "Build an Azure data engineering path",
+      "summary": "Build data fundamentals, then specialize in data engineering with Azure Databricks.",
+      "steps": [
+        {
+          "name": "Azure Data Fundamentals",
+          "exam": "DP-900",
+          "note": "Optional foundation in data concepts and Azure data services.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-data-fundamentals/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Azure Databricks Data Engineer Associate",
+          "exam": "DP-750",
+          "note": "Build, deploy, govern, and maintain data pipelines and workloads in Azure Databricks.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/implementing-data-engineering-solutions-using-azure-databricks/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "azure-developer",
+      "area": "Cloud application development",
+      "role": "Developer",
+      "title": "Build and deploy Azure applications",
+      "summary": "Start with Azure fundamentals, then build, secure, and monitor AI cloud applications.",
+      "steps": [
+        {
+          "name": "Azure Fundamentals",
+          "exam": "AZ-900",
+          "note": "Optional cloud foundation for learners who are new to Azure.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Azure AI Cloud Developer Associate",
+          "exam": "AI-200",
+          "note": "Current Azure developer route, covering containerized solutions, Azure services, security, and monitoring.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-cloud-developer-associate/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "azure-devops",
+      "area": "DevOps",
+      "role": "DevOps Engineer",
+      "title": "Build an Azure DevOps career path",
+      "summary": "Build Azure foundations, meet the expert certification prerequisite, then specialize in DevOps.",
+      "steps": [
+        {
+          "name": "Azure Fundamentals",
+          "exam": "AZ-900",
+          "note": "Optional foundation in cloud concepts and Azure services.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Azure Administrator Associate",
+          "exam": "AZ-104",
+          "note": "Complete the current Azure administrator certification prerequisite before the expert exam.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/devops-engineer/",
+          "optional": false,
+          "required": true
+        },
+        {
+          "name": "DevOps Engineer Expert",
+          "exam": "AZ-400",
+          "note": "Design and implement DevOps processes, source control, pipelines, security, and monitoring. Microsoft currently lists retirement on February 1, 2027.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/devops-engineer/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "azure-admin",
+      "area": "Cloud & infrastructure",
+      "role": "Administrator",
+      "title": "Start with Azure administration",
+      "summary": "Build cloud foundations, then learn to manage real Azure environments.",
+      "steps": [
+        {
+          "name": "Azure Fundamentals",
+          "exam": "AZ-900",
+          "note": "Optional beginner foundation in cloud concepts and Azure services.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Azure Administrator Associate",
+          "exam": "AZ-104",
+          "note": "Learn identity, storage, compute, networking, monitoring, and governance.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-administrator/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "azure-architect",
+      "area": "Cloud & infrastructure",
+      "role": "Solution Architect",
+      "title": "Grow into Azure architecture",
+      "summary": "Build Azure operations experience, then progress to designing complete cloud solutions.",
+      "steps": [
+        {
+          "name": "Azure Fundamentals",
+          "exam": "AZ-900",
+          "note": "Optional foundation for learners who are new to Azure.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Azure Administrator Associate",
+          "exam": "AZ-104",
+          "note": "Useful operational foundation before architect-level design.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-administrator/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Azure Solutions Architect Expert",
+          "exam": "AZ-305",
+          "note": "Design secure, resilient, and well-governed Azure solutions.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-solutions-architect/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "azure-data-fabric",
+      "area": "Data engineering",
+      "role": "Data Engineer · Fabric",
+      "title": "Build a Microsoft Fabric data path",
+      "summary": "Choose this route for data teams working with Microsoft Fabric. DP-203 has retired.",
+      "steps": [
+        {
+          "name": "Azure Data Fundamentals",
+          "exam": "DP-900",
+          "note": "Optional foundation in data concepts and Azure data services.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-data-fundamentals/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "Fabric Data Engineer Associate",
+          "exam": "DP-700",
+          "note": "Focus on data ingestion, transformation, orchestration, and analytics with Fabric.",
+          "url": "https://learn.microsoft.com/en-us/credentials/certifications/fabric-data-engineer-associate/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    }
+  ]
+}

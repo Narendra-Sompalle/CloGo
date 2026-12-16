@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "provider": {
+    "slug": "aws",
+    "name": "AWS"
+  },
+  "roadmaps": [
+    {
+      "id": "aws-cloudops",
+      "area": "Cloud operations",
+      "role": "Cloud Engineer",
+      "title": "Start with AWS cloud operations",
+      "summary": "Learn cloud basics, then deploy, manage, and operate AWS workloads.",
+      "steps": [
+        {
+          "name": "AWS Certified Cloud Practitioner",
+          "exam": "CLF-C02",
+          "note": "Optional overview of AWS cloud concepts and services.",
+          "url": "https://aws.amazon.com/certification/certified-cloud-practitioner/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "AWS Certified CloudOps Engineer – Associate",
+          "exam": "SOA-C03",
+          "note": "Current operations credential for deploying, managing, and operating AWS workloads.",
+          "url": "https://aws.amazon.com/certification/certified-cloudops-engineer-associate/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "aws-architect",
+      "area": "Architecture",
+      "role": "Solutions Architect",
+      "title": "Grow into AWS solutions architecture",
+      "summary": "Build broad AWS knowledge, then advance to professional architecture design.",
+      "steps": [
+        {
+          "name": "AWS Certified Cloud Practitioner",
+          "exam": "CLF-C02",
+          "note": "Optional foundation for learners new to cloud.",
+          "url": "https://aws.amazon.com/certification/certified-cloud-practitioner/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "AWS Certified Solutions Architect – Associate",
+          "exam": "SAA-C03",
+          "note": "Design secure, resilient, cost-aware AWS systems.",
+          "url": "https://aws.amazon.com/certification/certified-solutions-architect-associate/",
+          "optional": false,
+          "required": false
+        },
+        {
+          "name": "AWS Certified Solutions Architect – Professional",
+          "exam": "SAP-C03",
+          "note": "Advanced architecture route; AWS recommends at least two years of hands-on experience.",
+          "url": "https://aws.amazon.com/certification/certified-solutions-architect-professional/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "aws-data",
+      "area": "Data engineering",
+      "role": "Data Engineer",
+      "title": "Build an AWS data engineering path",
+      "summary": "Learn AWS fundamentals, then specialize in data pipelines and data stores.",
+      "steps": [
+        {
+          "name": "AWS Certified Cloud Practitioner",
+          "exam": "CLF-C02",
+          "note": "Optional overview of AWS services.",
+          "url": "https://aws.amazon.com/certification/certified-cloud-practitioner/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "AWS Certified Data Engineer – Associate",
+          "exam": "DEA-C01",
+          "note": "Implement data pipelines and optimize data stores, cost, and performance.",
+          "url": "https://aws.amazon.com/certification/certified-data-engineer-associate/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "aws-developer",
+      "area": "Application development",
+      "role": "Developer",
+      "title": "Build cloud applications on AWS",
+      "summary": "Start with AWS basics, then develop, deploy, and debug cloud applications.",
+      "steps": [
+        {
+          "name": "AWS Certified Cloud Practitioner",
+          "exam": "CLF-C02",
+          "note": "Optional cloud overview.",
+          "url": "https://aws.amazon.com/certification/certified-cloud-practitioner/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "AWS Certified Developer – Associate",
+          "exam": "DVA-C03",
+          "note": "Updated developer exam; DVA-C02 has a November 30, 2026 last testing date.",
+          "url": "https://aws.amazon.com/certification/certified-developer-associate/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "aws-ai",
+      "area": "AI & machine learning",
+      "role": "AI / ML Engineer",
+      "title": "Move into AWS machine learning and generative AI",
+      "summary": "Choose an AI foundation, then build skills in production ML and generative AI development.",
+      "steps": [
+        {
+          "name": "AWS Certified AI Practitioner",
+          "exam": "AIF-C01",
+          "note": "Optional foundation in AI, machine learning, and generative AI concepts.",
+          "url": "https://aws.amazon.com/certification/certified-ai-practitioner/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "AWS Certified Machine Learning Engineer – Associate",
+          "exam": "MLA-C02 (beta)",
+          "note": "Updated beta exam for implementing, deploying, and maintaining ML and generative AI solutions.",
+          "url": "https://aws.amazon.com/certification/certified-machine-learning-engineer-associate/",
+          "optional": false,
+          "required": false
+        },
+        {
+          "name": "AWS Certified Generative AI Developer – Professional",
+          "exam": "AIP-C01",
+          "note": "Advanced route for production generative AI applications; AWS recommends substantial hands-on experience.",
+          "url": "https://aws.amazon.com/certification/certified-generative-ai-developer-professional/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "aws-devops",
+      "area": "DevOps",
+      "role": "DevOps Engineer",
+      "title": "Build an AWS DevOps career path",
+      "summary": "Develop application or operations skills, then advance into professional AWS DevOps.",
+      "steps": [
+        {
+          "name": "AWS Certified Cloud Practitioner",
+          "exam": "CLF-C02",
+          "note": "Optional cloud foundation.",
+          "url": "https://aws.amazon.com/certification/certified-cloud-practitioner/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "AWS Certified Developer or CloudOps Engineer – Associate",
+          "exam": "DVA-C03 or SOA-C03",
+          "note": "Suggested preparation route; AWS does not require a prior certification for the Professional exam.",
+          "url": "https://aws.amazon.com/certification/certification/",
+          "optional": true,
+          "required": false
+        },
+        {
+          "name": "AWS Certified DevOps Engineer – Professional",
+          "exam": "DOP-C02",
+          "note": "Advanced skills in provisioning, operating, and managing distributed AWS applications.",
+          "url": "https://aws.amazon.com/certification/certified-devops-engineer-professional/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "aws-security",
+      "area": "Security",
+      "role": "Security Engineer",
+      "title": "Specialize in AWS security",
+      "summary": "Build AWS experience, then validate advanced cloud security expertise.",
+      "steps": [
+        {
+          "name": "AWS Certified Security – Specialty",
+          "exam": "SCS-C03",
+          "note": "Validate advanced skills securing AWS workloads and applications.",
+          "url": "https://aws.amazon.com/certification/certified-security-specialty/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "aws-network",
+      "area": "Networking",
+      "role": "Network Engineer",
+      "title": "Specialize in AWS networking",
+      "summary": "Validate advanced AWS and hybrid network architecture skills before the credential retires.",
+      "steps": [
+        {
+          "name": "AWS Certified Advanced Networking – Specialty",
+          "exam": "ANS-C01",
+          "note": "Scheduled to retire December 31, 2026. Confirm exam availability before planning this route.",
+          "url": "https://aws.amazon.com/certification/certified-advanced-networking-specialty/",
+          "optional": false,
+          "required": false
+        }
+      ]
+    }
+  ]
+}

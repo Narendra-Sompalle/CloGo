@@ -5,6 +5,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.content import CourseTopicPlacement
 from app.schemas.final_exams import CertificateSummary
 
 
@@ -160,6 +161,18 @@ class TopicResponse(BaseModel):
 class PathTopicResponse(TopicResponse):
     position: int
     is_required: bool
+    placement: CourseTopicPlacement | None = None
+
+
+class CourseConceptSectionResponse(BaseModel):
+    title: str
+    topic_ids: list[str]
+
+
+class CourseConceptResponse(BaseModel):
+    id: str
+    title: str
+    sections: list[CourseConceptSectionResponse]
 
 
 class PathDetailResponse(BaseModel):
@@ -174,6 +187,7 @@ class PathDetailResponse(BaseModel):
     is_published: bool
     credentials: list[PathCredentialResponse] = []
     topics: list[PathTopicResponse]
+    concepts: list[CourseConceptResponse] = []
 
 
 class AssetResponse(ORMModel):
@@ -207,6 +221,8 @@ class LearnerPathResponse(ORMModel):
 class LearnerProgressResponse(BaseModel):
     active_path_id: str | None
     topic_status: dict[str, str]
+    read_topics: list[str] = []
+    last_lesson_topics: dict[str, str] = {}
     paths: list[LearnerPathResponse]
 
 
@@ -311,6 +327,7 @@ class QuizAttemptResponse(BaseModel):
     review_available: bool
     summary_available: bool
     certificate: CertificateSummary | None = None
+    mastered_topic_ids: list[str] = []
 
 
 class QuizAttemptHistoryResponse(ORMModel):

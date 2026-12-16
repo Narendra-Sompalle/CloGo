@@ -6,6 +6,8 @@ from pydantic import Field, model_validator
 
 from app.schemas.common import ORM, RequestModel
 
+MAX_QUIZ_ANSWERS = 50
+
 
 class AttemptAnswerIn(RequestModel):
     question_id: UUID
@@ -14,8 +16,10 @@ class AttemptAnswerIn(RequestModel):
 
 class AttemptIn(RequestModel):
     path_id: str | None = Field(default=None, min_length=1, max_length=100)
+    concept_id: str | None = Field(default=None, min_length=1, max_length=64)
+    section_title: str | None = None
     attempt_id: UUID | None = None
-    answers: list[AttemptAnswerIn] = Field(min_length=1, max_length=50)
+    answers: list[AttemptAnswerIn] = Field(min_length=1, max_length=MAX_QUIZ_ANSWERS)
 
     @model_validator(mode="after")
     def ensure_one_answer_per_question(self):

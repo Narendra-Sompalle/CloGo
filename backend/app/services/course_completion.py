@@ -9,6 +9,7 @@ from app import models as m
 from app.core.config import settings
 from app.infrastructure.storage import get_storage
 from app.services.certificates import add_calendar_year, certificate_pdf, select_next_active_path
+from app.services.topic_access import mastered_attempts_by_topic
 
 
 def complete_course(db: Session, learner_id: uuid.UUID, path_id: str):
@@ -46,17 +47,12 @@ def complete_course(db: Session, learner_id: uuid.UUID, path_id: str):
     )).all())
     if mastered != required:
         return None
-    attempts = db.scalars(select(m.QuizAttempt).where(
-        m.QuizAttempt.learner_id == learner_id, m.QuizAttempt.topic_id.in_(required),
-        m.QuizAttempt.passed.is_(True), m.QuizAttempt.total_questions > 0,
-    ).order_by(m.QuizAttempt.attempted_at.desc(), m.QuizAttempt.id.desc())).all()
-    latest = {}
-    for attempt in attempts:
-        latest.setdefault(attempt.topic_id, attempt)
-    if set(latest) != required:
+    latest = mastered_attempts_by_topic(db, learner_id, path_id)
+    if not required <= latest.keys():
         return None
-    score = sum(attempt.score for attempt in latest.values())
-    total = sum(attempt.total_questions for attempt in latest.values())
+    attempts = {latest[topic_id].id: latest[topic_id] for topic_id in required}
+    score = sum(attempt.score for attempt in attempts.values())
+    total = sum(attempt.total_questions for attempt in attempts.values())
     issued_at = datetime.now(timezone.utc)
     learner = db.get(m.Learner, learner_id)
     provider = db.get(m.Provider, path.provider_id)

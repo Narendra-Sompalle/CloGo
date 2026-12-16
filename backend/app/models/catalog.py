@@ -291,12 +291,24 @@ class PathTopic(Base):
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     is_required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    lesson_title: Mapped[str | None] = mapped_column(String(200))
+    concept_title: Mapped[str | None] = mapped_column(String(200))
     __table_args__ = (
         UniqueConstraint("path_id", "position"),
         CheckConstraint("position >= 0"),
+        CheckConstraint(
+            "(lesson_title IS NULL) = (concept_title IS NULL)",
+            name="ck_path_topics_complete_placement",
+        ),
     )
     path = relationship("CertificationPath", back_populates="topics")
     topic = relationship("Topic", back_populates="path_memberships")
+
+    @property
+    def placement(self) -> dict[str, str] | None:
+        if self.lesson_title is None or self.concept_title is None:
+            return None
+        return {"lesson": self.lesson_title, "concept": self.concept_title}
 
 
 class TopicTerm(Base):

@@ -4,10 +4,11 @@ import RoadControls from './RoadControls'
 import RoadEnvironment from './RoadEnvironment'
 import { useCartoon } from './CartoonState'
 import { SCENIC_PRESETS } from './cartoonEngine'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowRight,
+  BookOpen,
   Check,
   ChevronRight,
   Zap,
@@ -16,6 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import type { Certification, LearnerProgress } from '../types'
+import { courseProgress } from '../courseCompletion'
 import { topicStatus } from '../service'
 import { topicIsUnlocked } from '../topicAccess'
 import { coinApi, coinsChanged } from '../coinApi'
@@ -29,15 +31,28 @@ type Reward = {
   xp: number
 }
 
+export type LearningRoadStop = {
+  id: string
+  title: string
+  done: boolean
+  unlocked: boolean
+  detail: string
+  action: string
+}
+
 export default function AdventurePath({
   path,
   progress,
-  onTopic,
+  hasCertificate = false,
+  onStop,
+  road,
   intro,
 }: {
   path: Certification
   progress: LearnerProgress
-  onTopic: (id: string) => void
+  hasCertificate?: boolean
+  onStop: (id: string, index: number) => void
+  road?: { title: string; instructions: string; stops: LearningRoadStop[]; checkpointUnit?: 'concept' }
   intro?: ReactNode
 }) {
   const cartoon = useCartoon()
@@ -60,12 +75,16 @@ export default function AdventurePath({
   } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const currentNode = useRef<HTMLDivElement>(null)
   const reduced = useReducedMotion()
-  const mastered = path.topics.filter(
-    (topic) => topicStatus(progress, path.id, topic.id) === 'Mastered',
-  ).length
+  const checkpointUnit = road ? road.checkpointUnit : 'topic'
+  const stops: LearningRoadStop[] = road?.stops ?? path.topics.map(topic => ({
+    id: topic.id, title: topic.title, done: topicStatus(progress, path.id, topic.id) === 'Mastered',
+    unlocked: topicIsUnlocked(path, topic.id, progress), detail: topic.duration, action: 'Open topic',
+  }))
+  const mastered = stops.filter(stop => stop.done).length
+  const { percent } = courseProgress(path, progress, hasCertificate)
   useEffect(() => {
+    if (!checkpointUnit) return
     let active = true
     setTouring(false)
     setRewards([])
@@ -83,31 +102,13 @@ export default function AdventurePath({
     return () => {
       active = false
     }
-  }, [path.id, mastered])
-  const nodes = useMemo(() => {
-    const items: {
-      id: string
-      type: 'topic' | 'chest'
-      index: number
-      topicIndex: number
-    }[] = []
-    path.topics.forEach((topic, i) => {
-      items.push({
-        id: topic.id,
-        type: 'topic',
-        index: items.length,
-        topicIndex: i,
-      })
-      if ((i + 1) % 3 === 0)
-        items.push({
-          id: `reward-${topic.id}`,
-          type: 'chest',
-          index: items.length,
-          topicIndex: i,
-        })
-    })
-    return items
-  }, [path])
+  }, [path.id, mastered, checkpointUnit])
+  const nodes = stops.flatMap((stop, topicIndex) => {
+    const node = { id: stop.id, type: 'topic' as const, topicIndex }
+    return checkpointUnit && (topicIndex + 1) % 3 === 0
+      ? [node, { id: `reward-${stop.id}`, type: 'chest' as const, topicIndex }]
+      : [node]
+  })
   const spacing = 168
   const mapHeight = Math.max(320, (nodes.length - 1) * spacing + 168)
   const positions = [320, 430, 320, 210, 320, 430, 320, 210]
@@ -140,26 +141,7 @@ export default function AdventurePath({
       )
       .join(' ') +
     (points.length ? ` L ${points[points.length - 1].x} ${mapHeight}` : '')
-  const active = path.topics.findIndex(
-    (topic) => topicStatus(progress, path.id, topic.id) !== 'Mastered',
-  )
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const node = currentNode.current
-      if (!node) return
-      const bounds = node.getBoundingClientRect()
-      const headerBottom =
-        document
-          .querySelector<HTMLElement>('.adv-header')
-          ?.getBoundingClientRect().bottom ?? 0
-      if (
-        bounds.top < headerBottom + 12 ||
-        bounds.bottom > window.innerHeight - 96
-      )
-        node.scrollIntoView({ block: 'center', behavior: 'instant' })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [path.id])
+  const active = stops.findIndex(stop => !stop.done)
   const claimReward = async () => {
     if (!rewardOpen || busy) return
     setBusy(true)
@@ -201,16 +183,16 @@ export default function AdventurePath({
       {!theme?.background && <RoadEnvironment height={landscape.height} scene={scene} />}
       {intro && <div className="cp-course-intro">{intro}</div>}
       <h2 className="sr-only" id={`${gradientId}-title`}>
-        Your course journey
+        {road?.title ?? 'Your course journey'}
       </h2>
       <p className="sr-only">
-        Pass each topic quiz to unlock the next stop. Revisit completed topics
-        anytime.
+        {road?.instructions ?? 'Pass each topic quiz to unlock the next stop. Revisit completed topics anytime.'}
       </p>
       <div className="adv-journey-tools">
         <RoadControls pathId={path.id} touring={touring} onTour={() => setTouring(value => !value)} />
-        <span className="adv-path-count" aria-label={`${mastered} of ${path.topics.length} topics mastered`}>
-          <Check size={15} /><b>{mastered}/{path.topics.length}</b><span>topics mastered</span>
+        <span className="adv-path-count">
+          {percent === 100 ? <Check size={15} aria-hidden="true"/> : <BookOpen size={15} aria-hidden="true"/>}
+          <b>{percent}%</b><span>course complete</span>
         </span>
       </div>
       <div className="adv-journey-status">
@@ -223,10 +205,10 @@ export default function AdventurePath({
             <i className="active" />
             Up next
           </span>
-          <span>
+          {stops.some(stop => !stop.unlocked) && <span>
             <LockKeyhole size={11} />
             Not unlocked yet
-          </span>
+          </span>}
         </div>
       </div>
       <div className="cp-road-surface">
@@ -339,7 +321,7 @@ export default function AdventurePath({
                     (point) =>
                       point.type === 'topic' &&
                       point.topicIndex ===
-                        (active < 0 ? path.topics.length - 1 : active),
+                        (active < 0 ? stops.length - 1 : active),
                   ) ?? points[points.length - 1]
                 )?.y ?? 95
               }
@@ -363,9 +345,9 @@ export default function AdventurePath({
             ✧
           </span>
           {points.map((point) => {
-            const topic = path.topics[point.topicIndex]
+            const stop = stops[point.topicIndex]
             if (point.type === 'chest') {
-              const reward = rewards.find((row) => row.topic_id === topic.id)
+              const reward = rewards.find((row) => row.topic_id === stop.id)
               const unlocked = !!reward?.eligible || !!reward?.claimed
               return (
                 <div
@@ -393,7 +375,7 @@ export default function AdventurePath({
                           ? 'View opened bonus chest'
                           : unlocked
                             ? `Open bonus chest: ${reward?.xp} XP`
-                            : 'Bonus chest: pass the previous three topic quizzes to unlock'
+                            : `Bonus chest: pass the previous three ${checkpointUnit} quizzes to unlock`
                       }
                       onClick={() => {
                         if (reward) {
@@ -423,7 +405,7 @@ export default function AdventurePath({
                     </small>
                     {!unlocked && (
                       <small>
-                        Pass the first {point.topicIndex + 1} topic quizzes to
+                        Pass the first {point.topicIndex + 1} {checkpointUnit} quizzes to
                         open
                       </small>
                     )}
@@ -431,21 +413,20 @@ export default function AdventurePath({
                 </div>
               )
             }
-            const done = topicStatus(progress, path.id, topic.id) === 'Mastered'
+            const { done, unlocked } = stop
             const current = !done && point.topicIndex === active
-            const unlocked = topicIsUnlocked(path, topic.id, progress)
+            const open = () => onStop(stop.id, point.topicIndex)
             return (
               <div
                 key={point.id}
-                ref={current ? currentNode : undefined}
-                className={`adv-map-node ${point.x >= 320 ? 'has-label-left' : 'has-label-right'} ${done ? 'is-done' : current ? 'is-current' : unlocked ? 'is-review' : 'is-locked'}`}
+                className={`adv-map-node ${point.x >= 320 ? 'has-label-left' : 'has-label-right'} ${done ? 'is-done' : current && unlocked ? 'is-current' : unlocked ? 'is-review' : 'is-locked'}`}
                 style={{ left: `${point.x / 6.4}%`, top: point.y }}
               >
                 <SpringButton
                   className="adv-skill-node"
                   disabled={!unlocked}
-                  onClick={() => onTopic(topic.id)}
-                  aria-label={`${topic.title}: ${done ? 'completed, review lesson' : current ? 'start lesson' : unlocked ? 'review lesson' : 'locked, pass earlier topic quizzes'}`}
+                  onClick={open}
+                  aria-label={`${stop.title}: ${done ? 'completed, review' : unlocked ? 'open' : 'locked'}`}
                 >
                   {done ? <Check size={20} /> : unlocked ? <span>{String(point.topicIndex + 1).padStart(2, '0')}</span> : <LockKeyhole size={17} />}
                 </SpringButton>
@@ -453,23 +434,23 @@ export default function AdventurePath({
                   <span className="cp-stop-number">
                     STOP {String(point.topicIndex + 1).padStart(2, '0')}
                   </span>
-                  <b>{topic.title}</b>
+                  <b>{stop.title}</b>
                   <small>
-                    {done
+                    {road ? stop.detail : done
                       ? 'Mastered · 100 XP'
                       : current
-                        ? `${topic.duration} · +100 mastery XP`
+                        ? `${stop.detail} · +100 mastery XP`
                         : unlocked
-                          ? 'Open lesson · Explore again'
-                          : `Pass ${path.topics[point.topicIndex - 1]?.title ?? 'the previous topic'} to unlock`}
+                          ? stop.detail
+                          : `Pass ${stops[point.topicIndex - 1]?.title ?? 'the previous topic'} to unlock`}
                   </small>
                   {unlocked && (
                     <SpringButton
                       className="adv-node-start"
-                      aria-label={`${done ? 'Review' : 'Open'} ${topic.title}`}
-                      onClick={() => onTopic(topic.id)}
+                      aria-label={`${done ? 'Review' : 'Open'} ${stop.title}`}
+                      onClick={open}
                     >
-                      {done ? 'Review topic' : 'Open topic'} <ChevronRight size={13} />
+                      {road ? stop.action : done ? 'Review topic' : stop.action} <ChevronRight size={13} />
                     </SpringButton>
                   )}
                 </div>
@@ -511,8 +492,8 @@ export default function AdventurePath({
               : claim
                 ? 'Your bonus XP have been added to your wallet.'
                 : rewardOpen.eligible
-                  ? 'Three lessons mastered. Open your chest and celebrate your progress.'
-                  : `Pass the first ${rewardOpen.after_topics} topic quizzes in this track to unlock this chest.`}
+                  ? 'Road stops completed. Open your chest to collect your bonus.'
+                  : `Pass the first ${rewardOpen.after_topics} ${checkpointUnit} quizzes in this track to unlock this chest.`}
           </p>
           <div className="adv-reward-amount">
             <Zap size={25} />
@@ -545,8 +526,8 @@ export default function AdventurePath({
         </AdventureDialog>
       )}
       <Progress
-        value={(mastered / Math.max(1, path.topics.length)) * 100}
-        label={`${path.name} completion`}
+        value={percent}
+        label={`${road?.title ?? path.name} progress`}
         className="adv-map-bottom-progress"
       />
     </section>

@@ -18,7 +18,7 @@ async def request_limit(request: Request, call_next):
     is_zip_inspection = request.url.path == "/api/v1/content/certificates/inspect-zip"
     is_certificate_submission = (
         request.url.path.startswith("/api/v1/content/certificates/")
-        and request.url.path.endswith("/onboard")
+        and request.url.path.endswith(("/onboard", "/dump"))
     )
     is_course_image_upload = (
         request.method == "POST"

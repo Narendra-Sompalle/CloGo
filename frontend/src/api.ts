@@ -1,3 +1,4 @@
+import type { DumpPricing, DumpSettings } from './dumpPricing'
 /** Typed-by-contract HTTP client for the public Cloudpath API. */
 import type { ExamQuestionBankPage } from './types'
 import { cartoonTraitsForApi, type ExplorerAppearance } from './adventure/appearance'
@@ -18,6 +19,22 @@ export function socialLoginUrl(provider: SocialProvider['id'], termsVersion?: st
 }
 
 export type ApiRecord = Record<string, any>
+export type AdminOverview = {
+  generated_at: string
+  registered_learners: number
+  new_learners_30_days: number
+  published_courses: number
+  published_roadmaps: number
+  open_reports: number
+  organizations: {
+    id: string
+    name: string
+    directory_certifications: number
+    published_courses: number
+    published_roadmaps: number
+  }[]
+  follow_up: { unpublished_courses: number; unlinked_paths: number; hidden_roadmaps: number }
+}
 export type PageQuery = { limit?: number; offset?: number }
 export type DashboardQuery = { week_start?: string; timezone_offset_minutes?: number; goal_days?: number; activity_limit?: number }
 export type WeeklyStreak = {
@@ -231,11 +248,13 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
         }
         message = Object.keys(fieldErrors).length ? 'Some fields need attention. Check the highlighted fields.' : baseMessage
       } else if (detailRows && typeof detailRows === 'object') {
+        const importError = code === 'invalid_roadmap_import' || code === 'roadmap_import_conflict' || code === 'invalid_voucher_import'
         for (const [field, value] of Object.entries(detailRows)) {
           const detail = Array.isArray(value) ? value[0] : value
-          fieldErrors[field.replace(/^body\.?/, '').replace(/^metadata\.?/, '')] = response.status === 409 ? String(detail) : friendlyReason(detail)
+          fieldErrors[field.replace(/^body\.?/, '').replace(/^metadata\.?/, '')] = response.status === 409 || importError ? String(detail) : friendlyReason(detail)
         }
-        message = Object.keys(fieldErrors).length ? 'Some fields need attention. Check the highlighted fields.' : baseMessage
+        message = Object.keys(fieldErrors).length && !importError
+          ? 'Some fields need attention. Check the highlighted fields.' : baseMessage
       } else message = baseMessage
     } catch { /* Keep the HTTP status message for non-JSON errors. */ }
     if (response.status === 401) window.dispatchEvent(new Event('cloudpath:unauthorized'))
@@ -321,6 +340,15 @@ export const api = {
   path: (id: string) => apiRequest<ApiRecord>(`${v1}/paths/${encodeURIComponent(id)}`),
   topic: (id: string) => apiRequest<ApiRecord>(`${v1}/topics/${encodeURIComponent(id)}`),
   journeys: (params: ApiRecord = {}) => apiRequest<ApiRecord[]>(`${v1}/certification-journeys${q(params)}`),
+  adminJourneys: () => apiRequest<ApiRecord[]>(`${v1}/content/certification-journeys`),
+  adminOverview: (signal?: AbortSignal) => apiRequest<AdminOverview>(`${v1}/admin/overview`, { signal }),
+  importJourneys: (file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return apiRequest<{ provider_id: string; provider_name: string; provider_created: boolean; created: number; updated: number }>(
+      `${v1}/content/certification-journeys/import`, { method: 'POST', body },
+    )
+  },
   createJourney: (body: ApiRecord) => apiRequest<ApiRecord>(`${v1}/content/certification-journeys`, json('POST', body)),
   updateJourney: (id: string, body: ApiRecord) => apiRequest<ApiRecord>(`${v1}/content/certification-journeys/${encodeURIComponent(id)}`, json('PUT', body)),
   deleteJourney: (id: string) => apiRequest<ApiRecord>(`${v1}/content/certification-journeys/${encodeURIComponent(id)}`, json('DELETE')),
@@ -342,6 +370,7 @@ export const api = {
   createAiUsageTopUpCheckout: (learnerId: string, packageId: string, paymentMethod: 'upi' | 'debit_card') => apiRequest<{ checkout_url: string }>(`${v1}/learners/${encodeURIComponent(learnerId)}/ai-usage/top-ups/checkout`, json('POST', { package_id: packageId, payment_method: paymentMethod })),
   certificationRecommendations: (learnerId: string) => apiRequest<CertificationRecommendation[]>(`${v1}/learners/${encodeURIComponent(learnerId)}/certification-recommendations`),
   setTopicStatus: (learnerId: string, pathId: string, topicId: string, status: string) => apiRequest<ApiRecord>(`${v1}/learners/${encodeURIComponent(learnerId)}/progress/${encodeURIComponent(pathId)}/${encodeURIComponent(topicId)}`, json('PUT', { status })),
+  markTopicRead: (learnerId: string, pathId: string, topicId: string) => apiRequest(`${v1}/learners/${encodeURIComponent(learnerId)}/progress/${encodeURIComponent(pathId)}/${encodeURIComponent(topicId)}/read`, json('PUT')),
   savedTopics: (learnerId: string) => apiRequest<ApiRecord[]>(`${v1}/learners/${encodeURIComponent(learnerId)}/saved-topics`),
   toggleSavedTopic: (learnerId: string, topicId: string) => apiRequest<ApiRecord>(`${v1}/learners/${encodeURIComponent(learnerId)}/saved-topics/${encodeURIComponent(topicId)}`, json('PUT')),
   activitySummary: (learnerId: string, params: Omit<DashboardQuery, 'activity_limit'> = {}) => apiRequest<ApiRecord>(`${v1}/learners/${encodeURIComponent(learnerId)}/activity/summary${q(params)}`),
@@ -349,6 +378,7 @@ export const api = {
   insights: (learnerId: string) => apiRequest<ApiRecord[]>(`${v1}/learners/${encodeURIComponent(learnerId)}/insights`),
   quizzes: (params: ApiRecord = {}) => apiRequest<ApiRecord[]>(`${v1}/quizzes${q(params)}`),
   quiz: (id: string) => apiRequest<ApiRecord>(`${v1}/quizzes/${encodeURIComponent(id)}`),
+  conceptQuiz: (learnerId: string, pathId: string, conceptId: string, sectionTitle: string) => apiRequest<ApiRecord>(`${v1}/learners/${encodeURIComponent(learnerId)}/courses/${encodeURIComponent(pathId)}/concepts/${encodeURIComponent(conceptId)}/quiz?${new URLSearchParams({ section_title: sectionTitle })}`),
   submitQuiz: (quizId: string, learnerId: string, body: ApiRecord) => apiRequest<ApiRecord>(`${v1}/quizzes/${encodeURIComponent(quizId)}/attempts${q({ learner_id: learnerId })}`, json('POST', body)),
   quizAttempts: (learnerId: string, params: PageQuery = {}) => apiRequest<ApiRecord[]>(`${v1}/learners/${encodeURIComponent(learnerId)}/quiz-attempts${q(params)}`),
   studyGoal: (learnerId: string) => apiRequest<StudyGoal>(`${v1}/learners/${encodeURIComponent(learnerId)}/study-goal`),
@@ -392,6 +422,14 @@ export const api = {
     return apiRequest<ApiRecord>(path, { method: credentialId ? 'PUT' : 'POST', body, headers: { 'Idempotency-Key': idempotencyKey } })
   },
   inspectCertificateZip: (file: File) => { const body = new FormData(); body.append('file', file); return apiRequest<ApiRecord>(`${v1}/content/certificates/inspect-zip`, { method: 'POST', body }) },
+  certificateDump: (id: string, signal?: AbortSignal) =>
+    apiRequest<DumpSettings | null>(`${v1}/content/certificates/${encodeURIComponent(id)}/dump`, { signal }),
+  saveCertificateDump: (id: string, pricing: DumpPricing, pdf: File | null) => {
+    const body = new FormData()
+    body.append('pricing', JSON.stringify(pricing))
+    if (pdf) body.append('pdf', pdf)
+    return apiRequest<DumpSettings>(`${v1}/content/certificates/${encodeURIComponent(id)}/dump`, { method: 'PUT', body })
+  },
   certificateOnboarding: (id: string) => apiRequest<ApiRecord>(`${v1}/content/certificates/${encodeURIComponent(id)}/onboard`),
   onboardedCertificates: () => apiRequest<ApiRecord[]>(`${v1}/content/certificates/onboarded`),
   deleteCertificateOnboarding: (id: string) => apiRequest<void>(`${v1}/content/certificates/${encodeURIComponent(id)}/onboard`, json('DELETE')),

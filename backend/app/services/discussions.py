@@ -192,8 +192,14 @@ def report_target(db, ticket):
     except (ValueError, TypeError): return None
 
 
+def open_discussion_reports():
+    return select(m.SupportTicket).where(
+        m.SupportTicket.category == 'discussion_abuse', m.SupportTicket.status == 'open'
+    )
+
+
 def moderation_reports(db, limit=20, offset=0):
-    rows = db.scalars(select(m.SupportTicket).where(m.SupportTicket.category == 'discussion_abuse', m.SupportTicket.status == 'open').order_by(m.SupportTicket.created_at, m.SupportTicket.id).offset(offset).limit(limit + 1)).all()
+    rows = db.scalars(open_discussion_reports().order_by(m.SupportTicket.created_at, m.SupportTicket.id).offset(offset).limit(limit + 1)).all()
     items = []
     for ticket in rows[:limit]:
         post = report_target(db, ticket)

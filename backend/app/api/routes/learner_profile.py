@@ -246,6 +246,7 @@ def get_resume(learner_id: uuid.UUID, db: Session = Depends(get_db)):
 @router.put("/api/v1/learners/{learner_id}/resume", dependencies=owned, tags=["learner profile"])
 def put_resume(learner_id: uuid.UUID, payload: ResumeIn, db: Session = Depends(get_db)):
     write_enabled(); learner_or_404(db, learner_id)
+    db.execute(select(m.Learner.id).where(m.Learner.id == learner_id).with_for_update())
     path = db.get(m.CertificationPath, payload.path_id)
     if path is None: raise HTTPException(404, "Path not found")
     if not db.get(m.PathTopic, (payload.path_id, payload.topic_id)): raise HTTPException(422, "Topic is not part of path_id")
@@ -267,6 +268,14 @@ def put_resume(learner_id: uuid.UUID, payload: ResumeIn, db: Session = Depends(g
     elif payload.quiz_id or payload.attempt_id or payload.question_index is not None or payload.saved_answers:
         raise HTTPException(422, "Quiz resume fields are only valid for quiz activity")
     row = db.get(m.LearnerResume, learner_id)
+    if payload.activity_type == "lesson" and payload.state == "in_progress" and (
+        row is None or (row.path_id, row.topic_id, row.activity_type, row.state) !=
+        (payload.path_id, payload.topic_id, "lesson", "in_progress")
+    ):
+        db.add(m.LearningActivity(
+            learner_id=learner_id, path_id=payload.path_id, topic_id=payload.topic_id,
+            event_type="topic_opened", label="Opened topic", occurred_at=datetime.now(timezone.utc),
+        ))
     if row is None:
         row = m.LearnerResume(learner_id=learner_id, path_id=payload.path_id, topic_id=payload.topic_id,
                               activity_type=payload.activity_type, quiz_id=payload.quiz_id,

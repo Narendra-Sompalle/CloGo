@@ -24,10 +24,16 @@ class PathIn(RequestModel):
     is_published: bool = True
 
 
+class CourseTopicPlacement(RequestModel):
+    lesson: str = Field(min_length=1, max_length=200)
+    concept: str = Field(min_length=1, max_length=200)
+
+
 class PathTopicItem(RequestModel):
     topic_id: str = Field(min_length=1, max_length=100)
     position: int = Field(ge=0, le=10000)
     is_required: bool = True
+    placement: CourseTopicPlacement | None = None
 
 
 class PathTopicsIn(RequestModel):

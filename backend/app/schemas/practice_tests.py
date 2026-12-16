@@ -18,6 +18,7 @@ class ExamResponse(BaseModel):
     name: str
     level: str
     availability: Literal["available", "unavailable", "retiring", "retired"]
+    dump_available: bool = False
     question_bank_available: bool
     question_count: int = 0
     question_bank_source: Literal["synthetic", "agent", "curated"] | None

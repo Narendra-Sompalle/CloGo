@@ -17,13 +17,14 @@ export function earnedSectionReward(passed: unknown, xp: unknown): number {
   return passed === true && typeof xp === 'number' && Number.isSafeInteger(xp) && xp > 0 ? xp : 0
 }
 
-export default function SectionRewardCelebration({ reward, onContinue, onReview }: {
-  reward: SectionReward; onContinue: () => void; onReview: () => void
+export default function SectionRewardCelebration({ reward, continueLabel, onContinue, onReview }: {
+  reward: SectionReward; continueLabel?: string; onContinue: () => void; onReview: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [levelReward, setLevelReward] = useState(reward.levelReward ?? null)
   const [step, setStep] = useState<'xp' | 'voucher'>('xp')
   const hasVoucher = levelReward?.outcome === 'voucher'
+  const continueText = continueLabel ?? (reward.courseComplete ? 'Continue to certificate' : reward.nextTopicId ? 'Continue to next lesson' : 'Continue learning')
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     const element = dialog.current
@@ -58,7 +59,7 @@ export default function SectionRewardCelebration({ reward, onContinue, onReview 
         <p id="section-reward-description"><strong>{reward.topicTitle}</strong> {reward.courseComplete ? 'is complete.' : 'is complete. Keep it going.'}</p>
         <div className="reward-xp-card"><div className="reward-xp-symbol"><Zap size={31}/></div><div className="reward-xp-copy"><span>Added to your XP balance</span><strong id="section-reward-amount">+{reward.xp} <small>XP</small></strong></div></div>
         {hasVoucher && <div className="reward-voucher-unlocked"><span className="reward-voucher-icon"><Gift size={19}/></span><span><strong>Your level-up voucher is ready</strong><small>Level {levelReward?.level} · {levelReward?.zone}</small></span><span className="reward-ready-dot" aria-label="Ready"/> </div>}
-        <button data-reward-continue className="button primary section-reward-continue" onClick={() => hasVoucher ? setStep('voucher') : onContinue()}>{hasVoucher ? 'Continue to voucher' : reward.courseComplete ? 'Continue to certificate' : reward.nextTopicId ? 'Continue to next lesson' : 'Continue learning'}<ArrowRight size={17}/></button>
+        <button data-reward-continue className="button primary section-reward-continue" onClick={() => hasVoucher ? setStep('voucher') : onContinue()}>{hasVoucher ? 'Continue to voucher' : continueText}<ArrowRight size={17}/></button>
         {!reward.courseComplete && <button className="text-link section-reward-review" onClick={onReview}>Review quiz results</button>}
       </section> : <section className="reward-simple reward-simple-voucher">
         <button className="reward-back-button" type="button" onClick={() => setStep('xp')}><ArrowLeft size={15}/> XP reward</button>
@@ -68,7 +69,7 @@ export default function SectionRewardCelebration({ reward, onContinue, onReview 
         <span className="reward-level-badge">LEVEL {levelReward?.level} <i/> {levelReward?.zone.toUpperCase()}</span>
         {levelReward && <ScratchVoucherCard reward={levelReward} layout="square" onRevealed={setLevelReward}/>}
         <p className="reward-profile-note">You can also save it and reveal it later in your profile.</p>
-        <button data-reward-continue className="button primary section-reward-continue" onClick={onContinue}>{levelReward?.can_reveal ? 'Keep in Profile & continue' : reward.courseComplete ? 'Continue to certificate' : reward.nextTopicId ? 'Continue to next lesson' : 'Continue learning'}<ArrowRight size={17}/></button>
+        <button data-reward-continue className="button primary section-reward-continue" onClick={onContinue}>{levelReward?.can_reveal ? 'Keep in Profile & continue' : continueText}<ArrowRight size={17}/></button>
       </section>}
     </div>
   </dialog>

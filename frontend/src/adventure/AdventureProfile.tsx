@@ -25,7 +25,7 @@ import type {
   LearnerProgress,
 } from '../types'
 import type { AiUsageSummary } from '../api'
-import { topicStatus } from '../service'
+import { courseProgress, hasCourseProgress } from '../courseCompletion'
 import { useAdventure } from './AdventureState'
 import { Nimbus, Panel, Progress, SpringButton } from './ui'
 
@@ -80,22 +80,11 @@ export default function AdventureProfile({
       !completed.has(course.id) &&
       (course.id === progress.activePathId ||
         progress.attempts.some((attempt) => attempt.pathId === course.id) ||
-        course.topics.some(
-          (topic) =>
-            topicStatus(progress, course.id, topic.id) !== 'Not started',
-        )),
+        hasCourseProgress(course, progress)),
   )
   const mastered = Object.values(progress.topicStatus).filter(
     (value) => value === 'Mastered',
   ).length
-  const courseProgress = (course: Certification) =>
-    Math.round(
-      (course.topics.filter(
-        (topic) => topicStatus(progress, course.id, topic.id) === 'Mastered',
-      ).length /
-        Math.max(1, course.topics.length)) *
-        100,
-    )
   const levelProgress = (xp % 500) / 5
   const milestones = [
     {
@@ -289,33 +278,36 @@ export default function AdventureProfile({
                     </div>
                     {active.length ? (
                       <div className="adv-profile-track-list">
-                        {active.slice(0, 4).map((course) => (
-                          <SpringButton
-                            key={course.id}
-                            className="adv-profile-track"
-                            onClick={() => onPath(course.id)}
-                          >
-                            <span
-                              className={`adv-course-emblem ${/azure|microsoft/i.test(course.provider) ? 'sky' : /aws|amazon/i.test(course.provider) ? 'amber' : 'emerald'}`}
+                        {active.slice(0, 4).map((course) => {
+                          const { percent } = courseProgress(course, progress)
+                          return (
+                            <SpringButton
+                              key={course.id}
+                              className="adv-profile-track"
+                              onClick={() => onPath(course.id)}
                             >
-                              <BookOpen size={23} />
-                            </span>
-                            <span className="adv-profile-track-copy">
-                              <small>
-                                {course.provider} · {course.level}
-                              </small>
-                              <b>{course.name}</b>
-                              <span>
-                                <Progress
-                                  value={courseProgress(course)}
-                                  label={`${course.name} mastery`}
-                                />
-                                <strong>{courseProgress(course)}%</strong>
+                              <span
+                                className={`adv-course-emblem ${/azure|microsoft/i.test(course.provider) ? 'sky' : /aws|amazon/i.test(course.provider) ? 'amber' : 'emerald'}`}
+                              >
+                                <BookOpen size={23} />
                               </span>
-                            </span>
-                            <ChevronRight size={18} />
-                          </SpringButton>
-                        ))}
+                              <span className="adv-profile-track-copy">
+                                <small>
+                                  {course.provider} · {course.level}
+                                </small>
+                                <b>{course.name}</b>
+                                <span>
+                                  <Progress
+                                    value={percent}
+                                    label={`${course.name} progress`}
+                                  />
+                                  <strong>{percent}%</strong>
+                                </span>
+                              </span>
+                              <ChevronRight size={18} />
+                            </SpringButton>
+                          )
+                        })}
                       </div>
                     ) : (
                       <div className="adv-profile-empty">

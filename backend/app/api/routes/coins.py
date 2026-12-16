@@ -4,12 +4,15 @@ from uuid import UUID
 import hashlib
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import Field
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from pydantic import Field, ValidationError
 from sqlalchemy import select, func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app import models as m
+from app.core.config import settings
 from app.database.session import get_db
 from app.services.auth import require_admin
 from app.api.routes.quiz_challenges import current_learner
@@ -30,6 +33,15 @@ class VoucherCreate(RequestModel):
     merchant_name: str = Field(min_length=1, max_length=120)
     code: str = Field(min_length=1, max_length=500)
     expiry_days: int | None = Field(default=None, ge=1)
+
+
+class VoucherImportEntry(VoucherCreate):
+    expiry_days: int | None = Field(default=None, ge=1, strict=True)
+
+
+class VoucherImport(RequestModel):
+    schema_version: int = Field(strict=True, ge=1, le=1)
+    vouchers: list[VoucherImportEntry] = Field(min_length=1, max_length=1000)
 
 
 class VoucherUpdate(RequestModel):
@@ -220,10 +232,14 @@ def issue_reward(learner_id: UUID, threshold: int, payload: Gift, admin=Depends(
     return {'issued': True}
 
 
+def _default_voucher_expiry(db: Session) -> int:
+    row = db.get(m.RewardSetting, 'default_expiry_days')
+    return row.value if row else level_rewards.DEFAULT_EXPIRY_DAYS
+
+
 @router.get('/admin/reward-settings')
 def admin_reward_settings(admin=Depends(require_admin), db: Session = Depends(get_db)):
-    row = db.get(m.RewardSetting, 'default_expiry_days')
-    return {'default_expiry_days': row.value if row else level_rewards.DEFAULT_EXPIRY_DAYS,
+    return {'default_expiry_days': _default_voucher_expiry(db),
         'minimum_expiry_days': level_rewards.MIN_EXPIRY_DAYS}
 
 
@@ -269,8 +285,7 @@ def add_voucher(payload: VoucherCreate, admin=Depends(require_admin), db: Sessio
     fingerprint = level_rewards.code_fingerprint(code)
     if db.scalar(select(m.RewardVoucher.id).where(m.RewardVoucher.code_fingerprint == fingerprint)):
         raise HTTPException(409, 'This voucher code already exists in inventory or history')
-    config = db.get(m.RewardSetting, 'default_expiry_days')
-    days = payload.expiry_days if payload.expiry_days is not None else (config.value if config else level_rewards.DEFAULT_EXPIRY_DAYS)
+    days = payload.expiry_days if payload.expiry_days is not None else _default_voucher_expiry(db)
     merchant_name = payload.merchant_name.strip()
     if not merchant_name:
         raise HTTPException(422, 'Merchant name cannot be blank')
@@ -286,6 +301,74 @@ def add_voucher(payload: VoucherCreate, admin=Depends(require_admin), db: Sessio
         action='voucher_added', details={'merchant_name': voucher.merchant_name, 'expiry_days': days}))
     db.commit()
     return {'id': str(voucher.id), 'status': voucher.status}
+
+
+@router.post('/admin/vouchers/import')
+def import_vouchers(file: UploadFile = File(...), admin=Depends(require_admin), db: Session = Depends(get_db)):
+    write_enabled()
+    data = file.file.read(settings.max_request_bytes + 1)
+    if len(data) > settings.max_request_bytes:
+        raise HTTPException(413, 'Voucher file exceeds the upload size limit')
+    try:
+        payload = VoucherImport.model_validate_json(data.decode('utf-8-sig'))
+    except UnicodeDecodeError as exc:
+        raise HTTPException(422, 'Save the voucher file as UTF-8 JSON') from exc
+    except ValidationError as exc:
+        errors = exc.errors(include_input=False, include_url=False, include_context=False)
+        if any(error['type'] == 'json_invalid' for error in errors):
+            raise HTTPException(422, 'The selected file does not contain valid JSON') from exc
+        raise HTTPException(422, {
+            'code': 'invalid_voucher_import',
+            'message': 'Check the fields in the voucher JSON file.',
+            'details': {'.'.join(map(str, error['loc'])) or 'file': error['msg'] for error in errors},
+        }) from exc
+
+    default_days = _default_voucher_expiry(db)
+    max_days = (datetime.max.replace(tzinfo=timezone.utc) - datetime.now(timezone.utc)).days
+    fingerprints = {}
+    rows = []
+    errors = {}
+    for index, voucher in enumerate(payload.vouchers):
+        field = f'vouchers.{index}'
+        days = voucher.expiry_days if voucher.expiry_days is not None else default_days
+        if '\x00' in voucher.merchant_name:
+            errors[f'{field}.merchant_name'] = 'Remove the null character from the merchant name.'
+        if '\x00' in voucher.code:
+            errors[f'{field}.code'] = 'Remove the null character from the code.'
+        if days > max_days:
+            errors[f'{field}.expiry_days'] = 'Choose a shorter expiry duration.'
+        fingerprint = level_rewards.code_fingerprint(voucher.code)
+        if fingerprint in fingerprints:
+            errors[f'{field}.code'] = f'This code also appears in voucher {fingerprints[fingerprint] + 1}.'
+        else:
+            fingerprints[fingerprint] = index
+        rows.append({
+            'merchant_name': voucher.merchant_name,
+            'code': voucher.code,
+            'code_fingerprint': fingerprint,
+            'expiry_days': days,
+            'created_by': admin.id,
+        })
+    if errors:
+        raise HTTPException(422, {
+            'code': 'invalid_voucher_import',
+            'message': 'Check the fields in the voucher JSON file.',
+            'details': errors,
+        })
+
+    # Lock matching unique keys in the same order across overlapping uploads.
+    insert = sqlite_insert if db.get_bind().dialect.name == 'sqlite' else pg_insert
+    statement = insert(m.RewardVoucher).on_conflict_do_nothing(
+        index_elements=[m.RewardVoucher.code_fingerprint],
+    ).returning(m.RewardVoucher.id, m.RewardVoucher.merchant_name, m.RewardVoucher.expiry_days)
+    added = db.execute(statement, sorted(rows, key=lambda row: row['code_fingerprint'])).all()
+    db.add_all([
+        m.RewardAudit(admin_id=admin.id, voucher_id=voucher_id, action='voucher_added',
+                      details={'merchant_name': merchant, 'expiry_days': days, 'source': 'json_import'})
+        for voucher_id, merchant, days in added
+    ])
+    db.commit()
+    return {'added': len(added), 'skipped': len(rows) - len(added)}
 
 
 @router.patch('/admin/vouchers/{voucher_id}')

@@ -64,6 +64,7 @@
 
 .certification-paths-page .provider-switch > button:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--cert-accent) 42%, var(--cert-line)); box-shadow: 0 10px 24px #243b5110; }
 .certification-paths-page .provider-switch > button.selected { border-color: var(--cert-accent); background: linear-gradient(125deg, var(--color-surface, #fff), var(--cert-soft)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cert-accent) 10%, transparent), 0 8px 22px #243b5110; }
+.certification-paths-page .provider-switch > button > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .certification-paths-page .provider-switch > button > svg { justify-self: end; color: var(--cert-accent); }
 .certification-paths-page .provider-mark { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: var(--color-surface-muted, #f1f4f8); }
 .certification-paths-page .provider-mark .provider-logo { width: 27px; height: 27px; }

@@ -9,15 +9,17 @@ from datetime import datetime, timezone
 from typing import Literal
 from io import BytesIO
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
+from pydantic import ValidationError
 from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
 from app import models as m
 from app.database.session import get_db
 from app.schemas import ErrorResponse, LinkIn, PathIn, PathTopicsIn, TopicIn
 from app.schemas.content import (
     AdminCredentialIn, AdminExamIn, AdminExamQuestionSetIn, AdminQuestionIn,
     BlogCreate, BlogUpdate, TopicCreate, ProviderCreate,
-    PathCredentialsIn, CredentialRecommendationsIn,
+    PathCredentialsIn, CredentialRecommendationsIn, CourseTopicPlacement,
 )
 from app.api.dependencies import page, topic_detail, write_enabled
 from app.schemas.responses import (
@@ -25,20 +27,23 @@ from app.schemas.responses import (
     BlogWriteResponse,
     IDSlugResponse,
     IDUpdatedResponse,
+    JourneyResponse,
     QuizStatusResponse,
     TopicContentStatusResponse,
     ReplacePathTopicsResponse,
     UUIDResponse,
 )
-from app.schemas.onboarding import CertificateOnboardMetadata, CertificateOnboardResponse
-from app.schemas.roadmaps import AdminRoadmapIn
+from app.schemas.onboarding import CertificateOnboardMetadata, CertificateOnboardResponse, ExamDumpPricing, OnboardExamDump
+from app.models.exam_dumps import ExamDump
+from app.services.exam_dumps import credential_dump, save_dump
+from app.schemas.roadmaps import AdminRoadmapIn, RoadmapImport
+from app.services.certification_roadmaps import roadmap_credentials, roadmap_responses, save_roadmap
 from app.services.certificate_onboarding import (
     delete_certificate_onboarding,
     onboard_certificate,
     parse_metadata,
 )
 from app.services.roadmap_links import (
-    link_roadmap_step,
     roadmap_step_credential_id,
     roadmap_step_id_for_credential,
 )
@@ -347,7 +352,11 @@ def _html_practice_answer_key(answer_key, markup: str) -> dict:
 def _zip_practice_questions(archive: zipfile.ZipFile, value, metadata_path: str) -> tuple[list[dict], list[dict]]:
     questions_path = metadata_path
     if isinstance(value, str):
-        questions_path = _zip_find_member(archive, _zip_member_name(metadata_path, value))
+        referenced_path = _zip_member_name(metadata_path, value)
+        try:
+            questions_path = _zip_find_member(archive, referenced_path)
+        except KeyError as exc:
+            raise ValueError(f"Practice question file was not found in the ZIP: {referenced_path}") from exc
         value = _zip_json(archive, questions_path)
     questions = value.get("questions", []) if isinstance(value, dict) else value
     if not isinstance(questions, list):
@@ -867,6 +876,61 @@ def _inline_zip_question_image(archive: zipfile.ZipFile, question_path: str, con
     return content
 
 
+def _zip_course_groups(entries, label: str):
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(f"{label} must be a non-empty array")
+    seen = set()
+    for entry in entries:
+        title = entry.get("title") if isinstance(entry, dict) else None
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 200:
+            raise ValueError(f"Every entry in {label} needs a title of 1 to 200 characters")
+        title = title.strip()
+        identity = " ".join(title.split()).casefold()
+        if identity in seen:
+            raise ValueError(f"Duplicate title in {label}: {title}")
+        seen.add(identity)
+        yield title, entry
+
+
+def _zip_topic_entries(archive: zipfile.ZipFile, manifest_path: str, manifest: dict, names: list[str]):
+    def read_entry(entry):
+        if not isinstance(entry, str):
+            if not isinstance(entry, dict):
+                raise ValueError("A topic must be a metadata file path or a JSON object")
+            return dict(entry)
+        path = _zip_member_name(manifest_path, entry)
+        metadata = _zip_json(archive, path)
+        if not isinstance(metadata, dict):
+            raise ValueError(f"Topic metadata must be an object: {path}")
+        return {**metadata, "metadata_file": _zip_find_member(archive, path)}
+
+    if "lessons" in manifest:
+        if manifest.get("topics"):
+            raise ValueError("List topics inside their concepts when the manifest defines lessons")
+        for lesson, lesson_entry in _zip_course_groups(manifest["lessons"], "lessons"):
+            for concept, concept_entry in _zip_course_groups(lesson_entry.get("concepts"), f"concepts in {lesson!r}"):
+                entries = concept_entry.get("topics")
+                if not isinstance(entries, list) or not entries:
+                    raise ValueError(f"Concept {concept!r} in {lesson!r} needs a non-empty topics array")
+                for entry in entries:
+                    yield {**read_entry(entry), "placement": {"lesson": lesson, "concept": concept}}
+        return
+
+    entries = manifest.get("topics", [])
+    if not isinstance(entries, list):
+        raise ValueError("The manifest topics field must be an array")
+    if entries:
+        yield from map(read_entry, entries)
+        return
+
+    prefix = posixpath.join(posixpath.dirname(manifest_path), "topics/")
+    for name in names:
+        if name.casefold().startswith(prefix.casefold()) and name.lower().endswith(".json"):
+            metadata = _zip_json(archive, name)
+            if isinstance(metadata, dict):
+                yield {**metadata, "metadata_file": name}
+
+
 @router.post("/api/v1/content/certificates/inspect-zip", tags=["content"])
 async def inspect_certificate_zip(file: UploadFile = File(...), db: Session = Depends(get_db)):
     """Safely extract a certificate package for admin preview; this does not save data."""
@@ -915,46 +979,59 @@ async def inspect_certificate_zip(file: UploadFile = File(...), db: Session = De
         certificate = manifest.get("certificate", manifest.get("exam", manifest))
         if not isinstance(certificate, dict):
             raise ValueError("The manifest certificate field must be an object")
-        raw_topics = manifest.get("topics", [])
-        if isinstance(raw_topics, list) and raw_topics and all(isinstance(item, str) for item in raw_topics):
-            topic_files = [_zip_member_name(manifest_path, item) for item in raw_topics]
-            raw_topics = []
-            for topic_file in topic_files:
-                topic_metadata = _zip_json(archive, topic_file)
-                if not isinstance(topic_metadata, dict):
-                    raise ValueError(f"Topic metadata must be an object: {topic_file}")
-                topic_metadata.setdefault("metadata_file", topic_file)
-                raw_topics.append(topic_metadata)
-        if not raw_topics:
-            raw_topics = []
-            for name in names:
-                if name.lower().endswith(".json") and name != manifest_path and "/topics/" in f"/{name.lower()}":
-                    topic_metadata = _zip_json(archive, name)
-                    if isinstance(topic_metadata, dict):
-                        topic_metadata.setdefault("metadata_file", name)
-                        raw_topics.append(topic_metadata)
-        if not isinstance(raw_topics, list):
-            raise ValueError("The manifest topics field must be an array")
+        dump_prefix = posixpath.join(posixpath.dirname(manifest_path), "questions/dumps/").casefold()
+        dump_members = [
+            (info, name) for info, name in zip(infos, names)
+            if name.casefold().startswith(dump_prefix)
+            and not any(part.startswith(".") for part in name[len(dump_prefix):].split("/"))
+        ]
+        if len(dump_members) > 1:
+            raise ValueError("questions/dumps/ must contain a single PDF")
+        exam_dump = None
+        if dump_members:
+            info, name = dump_members[0]
+            filename = posixpath.basename(name)
+            if "/" in name[len(dump_prefix):] or not filename.lower().endswith(".pdf"):
+                raise ValueError("Place the PDF directly in questions/dumps/")
+            data = archive.read(info)
+            if not data.startswith(b"%PDF-"):
+                raise ValueError("The file in questions/dumps/ must be a PDF")
+            if len(data) > settings.max_certificate_onboarding_bytes:
+                raise ValueError("The dump PDF exceeds the upload limit")
+            exam_dump = {
+                "filename": filename,
+                "data_url": f"data:application/pdf;base64,{base64.b64encode(data).decode('ascii')}",
+            }
+        package_dir = posixpath.dirname(manifest_path)
+        topic_prefix = posixpath.join(package_dir, "topics/")
         topics = []
-        for index, item in enumerate(raw_topics):
-            if not isinstance(item, dict):
-                raise ValueError(f"Topic metadata {index + 1} must be an object")
+        for index, item in enumerate(_zip_topic_entries(archive, manifest_path, manifest, names)):
             metadata_path = str(item.get("metadata_file", manifest_path))
             topic_file_stem = posixpath.splitext(posixpath.basename(metadata_path))[0]
+            relative_stem = (
+                posixpath.splitext(metadata_path[len(topic_prefix):])[0]
+                if metadata_path.casefold().startswith(topic_prefix.casefold())
+                else topic_file_stem
+            )
+            placement = item.get("placement")
+            if placement is not None:
+                try:
+                    placement = CourseTopicPlacement.model_validate(placement).model_dump()
+                except ValidationError as exc:
+                    raise ValueError(f"Topic {index + 1} needs a valid lesson and concept") from exc
             topic_title = str(item.get("topic_title", item.get("topic", item.get("name", "")))).strip()
             title = str(item.get("title", item.get("lesson_title", topic_title))).strip()
             html_ref = item.get("html_file", item.get("html"))
             if isinstance(html_ref, dict):
                 html_ref = html_ref.get("file")
-            # ZIPs may use the conventional layout without duplicating file
-            # paths in every topic JSON: topics/<slug>.json pairs with
-            # lessons/<slug>.html and questions/topics/<slug>.json.
+            # Match the relative topic JSON path under lessons/ and questions/topics/.
             if not html_ref and metadata_path != manifest_path:
                 topic_dir = posixpath.dirname(metadata_path)
-                package_dir = posixpath.dirname(topic_dir)
                 lesson_candidate = next((candidate for candidate in (
-                    posixpath.join(package_dir, f"lessons/{topic_file_stem}.html"),
-                    posixpath.join(package_dir, f"lessons/{topic_file_stem}.htm"),
+                    posixpath.join(package_dir, f"lessons/{relative_stem}.html"),
+                    posixpath.join(package_dir, f"lessons/{relative_stem}.htm"),
+                    posixpath.join(posixpath.dirname(topic_dir), f"lessons/{topic_file_stem}.html"),
+                    posixpath.join(posixpath.dirname(topic_dir), f"lessons/{topic_file_stem}.htm"),
                 ) if candidate in archive_names), None)
                 if lesson_candidate:
                     html_ref = posixpath.relpath(lesson_candidate, topic_dir)
@@ -970,10 +1047,10 @@ async def inspect_certificate_zip(file: UploadFile = File(...), db: Session = De
                 video_ref = item.get("video_file")
                 video_path = _zip_member_name(metadata_path, video_ref) if isinstance(video_ref, str) and video_ref else None
                 if video_path is None and metadata_path != manifest_path:
-                    video_stem = posixpath.splitext(posixpath.basename(metadata_path))[0]
                     video_path = next((candidate for candidate in (
-                        f"videos/{video_stem}.mp4", f"videos/{video_stem}.webm",
-                        f"videos/{video_stem}.ogv", f"videos/{video_stem}.ogg",
+                        posixpath.join(directory, f"videos/{stem}.{suffix}")
+                        for directory, stem in ((package_dir, relative_stem), ("", topic_file_stem))
+                        for suffix in ("mp4", "webm", "ogv", "ogg")
                     ) if candidate in archive_names), None)
                 if video_path:
                     relative_video = posixpath.relpath(video_path, posixpath.dirname(html_path))
@@ -987,20 +1064,21 @@ async def inspect_certificate_zip(file: UploadFile = File(...), db: Session = De
                 raise ValueError(f"Topic {topic_title} has an invalid duration")
             questions = item.get("questions_file", item.get("questions", item.get("quiz_file", [])))
             if not questions and metadata_path != manifest_path:
-                conventional_questions = posixpath.join(
-                    posixpath.dirname(posixpath.dirname(metadata_path)),
-                    f"questions/topics/{topic_file_stem}.json",
-                )
-                if conventional_questions in archive_names:
+                conventional_questions = next((candidate for candidate in (
+                    posixpath.join(package_dir, f"questions/topics/{relative_stem}.json"),
+                    posixpath.join(posixpath.dirname(posixpath.dirname(metadata_path)), f"questions/topics/{topic_file_stem}.json"),
+                ) if candidate in archive_names), None)
+                if conventional_questions:
                     questions = _zip_json(archive, conventional_questions)
             topics.append({
                 "topic_title": topic_title, "title": title, "slug": slug,
                 "summary": str(item.get("summary", "")), "duration_minutes": duration,
                 "content_html": markup,
+                "placement": placement,
                 "quiz_questions": _zip_questions(archive, questions, metadata_path, topic_title),
             })
-        if not topics:
-            raise ValueError("The ZIP must include at least one topic metadata entry")
+        if not topics and not exam_dump:
+            raise ValueError("The ZIP must include topic metadata or a dump PDF")
         html_total = sum(len(topic["content_html"].encode("utf-8")) for topic in topics)
         if html_total > settings.max_certificate_onboarding_bytes:
             raise ValueError("Lessons and embedded images exceed the configured upload limit")
@@ -1008,12 +1086,11 @@ async def inspect_certificate_zip(file: UploadFile = File(...), db: Session = De
         if practice_ref is None and isinstance(manifest.get("practice_bank"), dict):
             practice_ref = manifest["practice_bank"].get("questions_file", manifest["practice_bank"].get("questions"))
         if practice_ref is None:
-            conventional_practice = posixpath.join(
-                posixpath.dirname(manifest_path),
-                "questions/practice-exam/practice-exam.json",
-            )
-            if conventional_practice in archive_names:
+            conventional_practice = "questions/practice-exam/practice-exam.json"
+            if _zip_member_name(manifest_path, conventional_practice) in archive_names:
                 practice_ref = conventional_practice
+        if not topics and practice_ref:
+            raise ValueError("For a dump-only update, include only certificate metadata and the dump PDF")
         practice_questions, practice_questions_needing_review = (
             _zip_practice_questions(archive, practice_ref, manifest_path) if practice_ref else ([], [])
         )
@@ -1072,6 +1149,7 @@ async def inspect_certificate_zip(file: UploadFile = File(...), db: Session = De
             },
             "existing_certificate_id": str(existing_credential.id) if existing_credential else None,
             "topics": topics,
+            "exam_dump": exam_dump,
             "practice_questions": practice_questions,
             "practice_questions_needing_review": practice_questions_needing_review,
         }
@@ -1150,6 +1228,7 @@ async def _onboard_request_files(request: Request, metadata: CertificateOnboardM
         html_index = next((i for i, source in enumerate(metadata.learning_topics) if source.file_part == name), None)
         pdf_index = next((i for i, source in enumerate(metadata.pdf_sources) if source.file_part == name), None)
         cover_image = metadata.cover_image_file_part == name
+        dump_pdf = metadata.exam_dump is not None and metadata.exam_dump.file_part == name
         if html_index is not None and not filename.endswith(".html"):
             field = f"metadata.learning_topics.{html_index}.file_part"
             raise HTTPException(422, detail={"code": "validation_error", "message": "Invalid HTML lesson file type", "details": {field: "Upload an .html file for this topic"}})
@@ -1168,6 +1247,8 @@ async def _onboard_request_files(request: Request, metadata: CertificateOnboardM
             raise HTTPException(413, detail={"code": "request_too_large", "message": "Uploaded content files exceed the configured request size", "details": {field: "Reduce the file size"}})
         if cover_image and not validate_image(data, metadata.cover_image_mime_type or ""):
             raise HTTPException(415, detail={"code": "validation_error", "message": "Invalid cover image", "details": {f"files.{name}": "Image bytes must match the declared type"}})
+        if dump_pdf and (not filename.endswith(".pdf") or not data.startswith(b"%PDF-")):
+            raise HTTPException(422, "Upload a valid PDF file for the exam dump")
         files[name] = data
         await value.close()
     if metadata.cover_image_file_part and metadata.cover_image_file_part not in files:
@@ -1192,6 +1273,8 @@ async def onboard_new_certificate(
 ):
     write_enabled()
     payload = parse_metadata(metadata)
+    if payload.dump_only:
+        raise HTTPException(422, "Select an existing certification to publish a dump-only ZIP")
     files = await _onboard_request_files(request, payload)
     certificate = payload.certificate
     # Preserve the original create-mode idempotency hash if this request is
@@ -1309,12 +1392,18 @@ def get_certificate_onboarding(
         if practice_bank is None:
             practice_bank = saved.get("practice_bank")
 
-    if not lesson_ids and path_link:
-        lesson_ids = db.scalars(
-            select(m.PathTopic.topic_id)
+    memberships = {}
+    if path_link:
+        path_topics = db.scalars(
+            select(m.PathTopic)
             .where(m.PathTopic.path_id == path_link.path_id)
             .order_by(m.PathTopic.position)
         ).all()
+        memberships = {link.topic_id: link for link in path_topics}
+        if not lesson_ids:
+            lesson_ids = list(memberships)
+        elif any(link.lesson_title for link in path_topics):
+            lesson_ids.sort(key=lambda topic_id: memberships[topic_id].position if topic_id in memberships else float("inf"))
     lesson_rows = db.scalars(
         select(m.Topic).where(m.Topic.id.in_(lesson_ids))
     ).all() if lesson_ids else []
@@ -1330,6 +1419,7 @@ def get_certificate_onboarding(
             "duration_minutes": topic.duration_minutes,
             "content_html": topic.content_html or "",
             "status": topic.content_status,
+            "placement": memberships[topic_id].placement if topic_id in memberships else None,
         }
         for topic_id in lesson_ids
         if (topic := lessons_by_id.get(topic_id)) is not None and topic.content_html
@@ -1381,11 +1471,21 @@ def get_certificate_onboarding(
                     .where(m.ExamQuestionOption.question_id == question.id)
                     .order_by(m.ExamQuestionOption.position)
                 ).all()
+                answer_key = question.answer_key_json
+                if "html" in answer_key:
+                    editor_answer = answer_key["html"]
+                elif question.question_type in {"single_choice", "multiple_select", "image_choice"}:
+                    editor_answer = answer_key.get(
+                        "option_ids", [answer_key["option_id"]] if answer_key.get("option_id") else [],
+                    )
+                else:
+                    editor_answer = answer_key
                 question_rows.append({
                     "question_id": str(question.id),
                     "question_type": question.question_type,
                     "prompt": question.prompt,
                     "concept": question.concept,
+                    "domain": question.domain,
                     "difficulty": question.difficulty,
                     "topic_title": question.topic.title if question.topic else "",
                     "source_page": question.source_page,
@@ -1395,10 +1495,7 @@ def get_certificate_onboarding(
                     "explanation": question.explanation,
                     "content": question.content_json or {},
                     "question_html": (question.content_json or {}).get("question_html"),
-                    "answer_key": question.answer_key_json.get("html", question.answer_key_json.get(
-                        "option_ids", [question.answer_key_json["option_id"]]
-                        if question.answer_key_json.get("option_id") else []
-                    )),
+                    "answer_key": editor_answer,
                     "options": [
                         {
                             "id": str(option.id),
@@ -1437,6 +1534,60 @@ def get_certificate_onboarding(
         "quiz_questions": quiz_questions,
         "practice_bank": practice_result,
     }
+
+
+def _dump_settings(dump: ExamDump) -> dict:
+    return {
+        "filename": dump.filename,
+        "free_price_minor": dump.free_price_minor,
+        "premium_price_minor": dump.premium_price_minor,
+    }
+
+
+@router.get("/api/v1/content/certificates/{credential_id}/dump", tags=["content"])
+def get_certificate_dump(credential_id: uuid.UUID, db: Session = Depends(get_db)):
+    if db.get(m.Credential, credential_id) is None:
+        raise HTTPException(404, "Certificate not found")
+    dump = credential_dump(db, credential_id)
+    return _dump_settings(dump) if dump else None
+
+
+@router.put("/api/v1/content/certificates/{credential_id}/dump", tags=["content"])
+async def update_certificate_dump(
+    credential_id: uuid.UUID,
+    pricing: str = Form(...),
+    pdf: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+):
+    write_enabled()
+    credential = db.get(m.Credential, credential_id)
+    if credential is None:
+        raise HTTPException(404, "Certificate not found")
+
+    existing = credential_dump(db, credential_id)
+    if pdf is None and existing is None:
+        raise HTTPException(422, "Upload a PDF to publish the first dump for this certification")
+    filename = (pdf.filename or "") if pdf is not None else existing.filename
+    try:
+        prices = ExamDumpPricing.model_validate_json(pricing)
+        details = OnboardExamDump(file_part="pdf", filename=filename, **prices.model_dump())
+    except ValidationError as exc:
+        raise HTTPException(422, exc.errors()[0]["msg"]) from exc
+
+    content = None
+    if pdf is not None:
+        try:
+            limit = settings.max_certificate_onboarding_bytes
+            content = await pdf.read(limit + 1)
+            if len(content) > limit:
+                raise HTTPException(413, "The dump PDF exceeds the upload limit")
+        finally:
+            await pdf.close()
+
+    dump = save_dump(db, credential, details, content)
+    payload = _dump_settings(dump)
+    db.commit()
+    return payload
 
 
 @router.get("/api/v1/content/certificates/onboarded", tags=["content"])
@@ -1804,88 +1955,119 @@ def retire_credential(credential_id: uuid.UUID, db: Session = Depends(get_db)):
     return {"id": str(credential.id), "status": credential.status}
 
 
-def _save_roadmap_steps(db: Session, journey: m.CertificationJourney, payload: AdminRoadmapIn):
-    steps = [step.model_dump() for step in payload.steps]
-    if len(steps) == 1:
-        as_of = datetime.now(timezone.utc).date()
-        foundation = db.execute(
-            select(m.Credential, m.CredentialCategory.position)
-            .join(m.CredentialCategory, m.CredentialCategory.id == m.Credential.category_id)
-            .where(
-                m.CredentialCategory.provider_id == journey.provider_id,
-                func.lower(m.CredentialCategory.level).in_(("foundational", "fundamentals")),
-                ~(
-                    (m.Credential.status == "retired")
-                    | (
-                        (m.Credential.status == "retiring")
-                        & (m.Credential.status_effective_at.is_not(None))
-                        & (m.Credential.status_effective_at <= as_of)
-                    )
-                ),
-            )
-            .order_by(m.CredentialCategory.position, m.Credential.position)
-        ).first()
-        if foundation:
-            credential = foundation[0]
-            normalize = lambda value: re.sub(r"[^A-Z0-9]", "", (value or "").upper())
-            current = steps[0]
-            already_foundation = (
-                bool(credential.code and normalize(credential.code) in normalize(current["exam"]))
-                or normalize(credential.name) in normalize(current["name"])
-            )
-            if not already_foundation:
-                steps.insert(0, {
-                    "name": credential.name,
-                    "exam": credential.code or "Foundational",
-                    "note": "Optional foundation for learners who are new to this provider.",
-                    "url": credential.url or "",
-                    "optional": True,
-                    "required": False,
-                })
-    db.execute(delete(m.CertificationJourneyStep).where(
-        m.CertificationJourneyStep.journey_id == journey.id
-    ))
-    for position, step in enumerate(steps):
-        normalize = lambda value: re.sub(r"[^A-Z0-9]", "", (value or "").upper())
-        candidate = db.scalar(
-            select(m.Credential)
-            .join(m.CredentialCategory, m.CredentialCategory.id == m.Credential.category_id)
-            .where(
-                m.CredentialCategory.provider_id == journey.provider_id,
-                (
-                    m.Credential.code == step["exam"]
-                    if re.fullmatch(r"[A-Z]{2,}-[A-Z0-9-]+", step["exam"] or "")
-                    else func.lower(m.Credential.name) == (step["name"] or "").lower()
-                ),
-            )
-            .order_by(m.Credential.position, m.Credential.id)
-            .limit(1)
+@router.get("/api/v1/content/certification-journeys", tags=["content"], response_model=list[JourneyResponse])
+def admin_certification_journeys(db: Session = Depends(get_db)):
+    journeys = db.scalars(
+        select(m.CertificationJourney)
+        .options(selectinload(m.CertificationJourney.steps))
+        .order_by(m.CertificationJourney.title, m.CertificationJourney.id)
+    ).all()
+    return roadmap_responses(db, [(journey, journey.steps) for journey in journeys])
+
+
+@router.post("/api/v1/content/certification-journeys/import", tags=["content"])
+def import_certification_journeys(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    write_enabled()
+    data = file.file.read(settings.max_request_bytes + 1)
+    if len(data) > settings.max_request_bytes:
+        raise HTTPException(413, "Roadmap JSON exceeds the upload size limit")
+    try:
+        payload = RoadmapImport.model_validate_json(data.decode("utf-8-sig"))
+    except UnicodeDecodeError as exc:
+        raise HTTPException(422, "Save the roadmap file as UTF-8 JSON") from exc
+    except ValidationError as exc:
+        errors = exc.errors(include_url=False, include_context=False, include_input=False)
+        if any(error["type"] == "json_invalid" for error in errors):
+            raise HTTPException(422, "The selected file does not contain valid JSON") from exc
+        raise HTTPException(422, {
+            "code": "invalid_roadmap_import",
+            "message": "Check the fields in the roadmap JSON file.",
+            "details": {
+                ".".join(map(str, error["loc"])) or "file": error["msg"]
+                for error in errors
+            },
+        }) from exc
+
+    ids = set()
+    duplicates = {}
+    for index, entry in enumerate(payload.roadmaps):
+        if entry.id in ids:
+            duplicates[f"roadmaps.{index}.id"] = f"Duplicate roadmap ID '{entry.id}' in this file."
+        ids.add(entry.id)
+    if duplicates:
+        raise HTTPException(422, {
+            "code": "invalid_roadmap_import",
+            "message": "Use a unique ID for each roadmap in the file.",
+            "details": duplicates,
+        })
+
+    provider = db.scalar(
+        select(m.Provider).where(m.Provider.slug == payload.provider.slug).with_for_update(key_share=True)
+    )
+    new_provider = provider is None
+    if provider is not None:
+        if provider.name.casefold() != payload.provider.name.casefold():
+            raise HTTPException(409, {
+                "code": "roadmap_import_conflict",
+                "message": "The organization name and slug identify different organizations.",
+                "details": {"provider.name": f"Use '{provider.name}' with this organization slug."},
+            })
+    else:
+        existing_slug = db.scalar(select(m.Provider.slug).where(
+            func.lower(m.Provider.name) == payload.provider.name.lower()
+        ))
+        if existing_slug:
+            raise HTTPException(409, {
+                "code": "roadmap_import_conflict",
+                "message": "This organization already has a different slug.",
+                "details": {"provider.slug": f"Use the existing organization slug '{existing_slug}'."},
+            })
+        provider_id = payload.provider.slug[:50]
+        if db.get(m.Provider, provider_id):
+            provider_id = f"{provider_id[:41]}-{uuid.uuid4().hex[:8]}"
+        provider = m.Provider(id=provider_id, **payload.provider.model_dump())
+
+    existing = {
+        journey.id: journey for journey in db.scalars(
+            select(m.CertificationJourney)
+            .where(m.CertificationJourney.id.in_(ids))
+            .order_by(m.CertificationJourney.id)
+            .with_for_update()
         )
-        if candidate is None:
-            candidate = db.scalar(
-                select(m.Credential)
-                .join(m.CredentialCategory, m.CredentialCategory.id == m.Credential.category_id)
-                .where(
-                    m.CredentialCategory.provider_id == journey.provider_id,
-                    func.regexp_replace(func.upper(m.Credential.name), "[^A-Z0-9]", "", "g") == normalize(step["name"]),
-                )
-                .order_by(m.Credential.position, m.Credential.id)
-                .limit(1)
-            )
-        roadmap_step = m.CertificationJourneyStep(
-            journey_id=journey.id,
-            position=position,
-            name=step.name,
-            exam=step.exam,
-            note=step.note,
-            url=step.url,
-            is_optional=step.optional,
-            is_required=step.required,
-        )
-        db.add(roadmap_step)
+    }
+    conflicts = {
+        f"roadmaps.{index}.id": f"Roadmap ID '{entry.id}' belongs to another organization."
+        for index, entry in enumerate(payload.roadmaps)
+        if entry.id in existing and existing[entry.id].provider_id != provider.id
+    }
+    if conflicts:
+        raise HTTPException(409, {
+            "code": "roadmap_import_conflict",
+            "message": "Choose unused IDs for roadmaps that belong to another organization.",
+            "details": conflicts,
+        })
+
+    try:
+        db.add(provider)
         db.flush()
-        if candidate is not None:
-            link_roadmap_step(db, roadmap_step.id, candidate.id)
+        credentials = roadmap_credentials(db, provider.id)
+        for entry in payload.roadmaps:
+            journey = existing.get(entry.id)
+            if journey is None:
+                journey = m.CertificationJourney(id=entry.id, provider_id=provider.id)
+                db.add(journey)
+            save_roadmap(db, journey, entry, credentials)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "The catalog changed during the import. Please retry the upload.") from exc
+    return {
+        "provider_id": provider.id,
+        "provider_name": provider.name,
+        "provider_created": new_provider,
+        "created": len(ids) - len(existing),
+        "updated": len(existing),
+    }
 
 
 @router.post("/api/v1/content/certification-journeys", tags=["content"], status_code=201)
@@ -1894,17 +2076,11 @@ def create_certification_journey(payload: AdminRoadmapIn, db: Session = Depends(
     provider = db.get(m.Provider, payload.provider_id)
     if provider is None:
         raise HTTPException(422, "Unknown provider_id")
-    slug = re.sub(r"[^a-z0-9]+", "-", payload.title.lower()).strip("-")[:100] or "roadmap"
-    journey = m.CertificationJourney(
-        id=f"{slug}-{uuid.uuid4().hex[:8]}",
-        provider_id=provider.id,
-        area=payload.area,
-        role=payload.role,
-        title=payload.title,
-        summary=payload.summary,
-    )
+    slug = re.sub(r"[^a-z0-9]+", "-", payload.title.lower()).strip("-")[:100].rstrip("-") or "roadmap"
+    journey = m.CertificationJourney(id=f"{slug}-{uuid.uuid4().hex[:8]}", provider_id=provider.id)
+    credentials = roadmap_credentials(db, provider.id)
     db.add(journey)
-    _save_roadmap_steps(db, journey, payload)
+    save_roadmap(db, journey, payload, credentials, add_foundation=True)
     db.commit()
     return {"id": journey.id, "title": journey.title, "provider_id": provider.id}
 
@@ -1912,24 +2088,23 @@ def create_certification_journey(payload: AdminRoadmapIn, db: Session = Depends(
 @router.put("/api/v1/content/certification-journeys/{journey_id}", tags=["content"])
 def update_certification_journey(journey_id: str, payload: AdminRoadmapIn, db: Session = Depends(get_db)):
     write_enabled()
-    journey = db.get(m.CertificationJourney, journey_id)
+    journey = db.get(m.CertificationJourney, journey_id, with_for_update=True)
     provider = db.get(m.Provider, payload.provider_id)
     if journey is None:
         raise HTTPException(404, "Certification roadmap not found")
     if provider is None:
         raise HTTPException(422, "Unknown provider_id")
+    provider_changed = journey.provider_id != provider.id
     journey.provider_id = provider.id
-    journey.area, journey.role = payload.area, payload.role
-    journey.title, journey.summary = payload.title, payload.summary
-    _save_roadmap_steps(db, journey, payload)
+    save_roadmap(db, journey, payload, roadmap_credentials(db, provider.id), provider_changed=provider_changed)
     db.commit()
-    return {"id": journey.id, "updated": True}
+    return {"id": journey_id, "updated": True}
 
 
 @router.delete("/api/v1/content/certification-journeys/{journey_id}", tags=["content"])
 def delete_certification_journey(journey_id: str, db: Session = Depends(get_db)):
     write_enabled()
-    journey = db.get(m.CertificationJourney, journey_id)
+    journey = db.get(m.CertificationJourney, journey_id, with_for_update=True)
     if journey is None:
         raise HTTPException(404, "Certification roadmap not found")
     db.delete(journey)
@@ -2106,7 +2281,7 @@ def replace_path_topics(
     path_id: str, payload: PathTopicsIn, db: Session = Depends(get_db)
 ):
     write_enabled()
-    if not db.get(m.CertificationPath, path_id):
+    if db.scalar(select(m.CertificationPath.id).where(m.CertificationPath.id == path_id).with_for_update()) is None:
         raise HTTPException(404, "Path not found")
     ids = [item.topic_id for item in payload.topics]
     positions = [item.position for item in payload.topics]
@@ -2115,14 +2290,23 @@ def replace_path_topics(
     for item in payload.topics:
         if not db.get(m.Topic, item.topic_id):
             raise HTTPException(422, f"Unknown topic ID: {item.topic_id}")
+    previous = {
+        link.topic_id: link.placement
+        for link in db.scalars(select(m.PathTopic).where(m.PathTopic.path_id == path_id))
+    }
     db.execute(delete(m.PathTopic).where(m.PathTopic.path_id == path_id))
     for item in payload.topics:
+        placement = item.placement.model_dump() if item.placement else None
+        if "placement" not in item.model_fields_set:
+            placement = previous.get(item.topic_id)
         db.add(
             m.PathTopic(
                 path_id=path_id,
                 topic_id=item.topic_id,
                 position=item.position,
                 is_required=item.is_required,
+                lesson_title=placement["lesson"] if placement else None,
+                concept_title=placement["concept"] if placement else None,
             )
         )
     db.commit()

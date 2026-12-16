@@ -11,6 +11,7 @@ export type AdminReward = { learner_id: string; display_name: string; earned_thr
 export type AdminVoucher = { id: string; merchant_name: string; code: string; expiry_days: number; status: 'available' | 'assigned' | 'retired'; assigned_learner_id: string | null; assigned_at: string | null; created_at: string }
 export type AdminLevelReward = LevelVoucherReward & { display_name: string }
 const base = '/api/v1/coins'
+export const VOUCHER_PAGE_SIZE = 200
 const post = (value: unknown) => ({ method: 'POST', body: JSON.stringify(value) })
 export const coinApi = {
   adventureRewards: (pathId: string) => apiRequest<{ checkpoints: { topic_id: string; after_topics: number; eligible: boolean; claimed: boolean; xp: number }[] }>(`${base}/adventure/${encodeURIComponent(pathId)}`),
@@ -25,7 +26,12 @@ export const coinApi = {
   issueGift: (row: AdminReward, value: { gift_name: string; voucher_code: string; instructions: string }) => apiRequest(`${base}/admin/rewards/${encodeURIComponent(row.learner_id)}/${row.earned_threshold}`, post(value)),
   rewardSettings: () => apiRequest<{ default_expiry_days: number; minimum_expiry_days: number }>(`${base}/admin/reward-settings`),
   updateRewardSettings: (default_expiry_days: number) => apiRequest(`${base}/admin/reward-settings`, { method: 'PUT', body: JSON.stringify({ default_expiry_days }) }),
-  adminVouchers: (status: string) => apiRequest<{ items: AdminVoucher[]; next_offset: number | null }>(`${base}/admin/vouchers?status=${status}&limit=200`),
+  adminVouchers: (status: string, offset = 0) => apiRequest<{ items: AdminVoucher[]; next_offset: number | null }>(`${base}/admin/vouchers?status=${encodeURIComponent(status)}&limit=${VOUCHER_PAGE_SIZE}&offset=${offset}`),
+  importVouchers: (file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return apiRequest<{ added: number; skipped: number }>(`${base}/admin/vouchers/import`, { method: 'POST', body })
+  },
   addVoucher: (value: { merchant_name: string; code: string; expiry_days?: number }) => apiRequest(`${base}/admin/vouchers`, post(value)),
   editVoucher: (id: string, value: Partial<Pick<AdminVoucher, 'merchant_name' | 'code' | 'expiry_days'>>) => apiRequest(`${base}/admin/vouchers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(value) }),
   retireVoucher: (id: string) => apiRequest(`${base}/admin/vouchers/${encodeURIComponent(id)}`, { method: 'DELETE' }),

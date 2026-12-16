@@ -1,5 +1,6 @@
+import ExamDumpAction from './ExamDumpAction'
 import PageIntro from './adventure/PageIntro'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Award, BookOpen, CheckCircle2, ChevronRight, Clock3, Flag, GraduationCap, History, ListChecks, Maximize2, Monitor, RotateCcw, Search, Video } from 'lucide-react'
 import { certificateFromFinalExam, checkpointExam, examDraftKey, getExamQuestionBank, getPracticeExams, getPracticeHistory, getPracticeReview, startFinalExam, startPracticeAttempt, submitFinalExamAttempt, submitPracticeAttempt } from './service'
 import { api } from './api'
@@ -31,7 +32,7 @@ const remainingTimeLabel = (seconds: number) => `${String(Math.floor(seconds / 6
 const sectionStatusLabel = (status: string) => status === 'mastered' ? 'Complete' : status === 'needs_review' ? 'Review' : status === 'learning' ? 'In progress' : 'Not started'
 const isAi900Exam = (exam: PracticeExam) => /AI\s*-?\s*900|AI\s+Fundamentals/i.test(`${exam.exam_code} ${exam.name}`)
 const isRetiredExam = (exam: PracticeExam) => String(exam.status ?? exam.availability).toLowerCase() === 'retired' || (isAi900Exam(exam) && exam.availability !== 'available')
-function makeExamSubtests(total: number, size = 50): ExamSubtest[] {
+export function makeExamSubtests(total: number, size = 50): ExamSubtest[] {
   const testCount = Math.max(1, Math.floor(total / size))
   return Array.from({ length: testCount }, (_, index) => {
     const offset = index * size
@@ -54,6 +55,8 @@ function collectAnswers(attempt: PracticeAttempt, answers: Record<string, Questi
 export default function PracticeTestSection({ catalog, learnerId: authenticatedLearnerId, finalExamPath, onCertificateIssued, onViewCertificates, onBackToCourse, online, premiumActive, onAiUsageChanged, onExamFocus }: { catalog: Certification[]; learnerId: string; online: boolean; premiumActive?: boolean; onAiUsageChanged: () => void; onExamFocus?: (focused: boolean) => void; finalExamPath: Certification | null; onCertificateIssued: (certificate: CourseCertificate) => Promise<void>; onViewCertificates: () => void; onBackToCourse: (pathId?: string) => void }) {
   const [exams, setExams] = useState<PracticeExam[]>([])
   const [subtestExam, setSubtestExam] = useState<PracticeExam | null>(null)
+  const [returningDumpExam, setReturningDumpExam] = useState<string | null>(null)
+  const finishDumpReturn = useCallback(() => setReturningDumpExam(null), [])
   const [history, setHistory] = useState<PracticeTestHistoryItem[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
@@ -171,9 +174,19 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       : null
   const availableExams = useMemo(() => exams.filter(exam =>
     (exam.availability === 'available' || isAi900Exam(exam)) &&
-    (exam.question_bank_available !== false || isAi900Exam(exam)) &&
-    exam.question_count !== 0
+    (exam.dump_available || ((exam.question_bank_available !== false || isAi900Exam(exam)) && exam.question_count !== 0))
   ), [exams])
+  useEffect(() => {
+    if (loadingExams) return
+    const params = new URLSearchParams(window.location.search)
+    const examId = params.get('dump_exam')
+    if (!examId) return
+    const exam = availableExams.find(item => item.id === examId)
+    if (!exam) return
+    setSubtestExam(exam)
+    setReturningDumpExam(exam.id)
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+  }, [availableExams, loadingExams])
   const examProviders: Provider[] = [...new Set(availableExams.map(exam => providerName(exam.provider_id, exam.provider_name)))].sort((a, b) => a.localeCompare(b))
   useEffect(() => {
     if (examProviders.length && !examProviders.includes(examProvider)) setExamProvider(examProviders[0])
@@ -680,8 +693,11 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
         </div>
       </section>
       : subtestExam ? <section className="mock-mode-card mock-subtest-picker">
-        <button className="back-link" onClick={() => { setSubtestExam(null); setError('') }}><ArrowLeft size={15}/>Choose another exam</button>
-        <div className="mock-mode-heading"><span className="mock-icon"><GraduationCap size={19}/></span><div><div className="eyebrow spaced">PRACTICE BY EXAM</div><h2>{subtestExam.name}</h2><p>{premiumActive ? 'Review your saved results or start another attempt.' : 'Choose a test to practice. Premium includes saved results and attempt comparisons.'}</p></div></div>
+        <div className="mock-subtest-toolbar">
+          <button className="back-link" onClick={() => { setSubtestExam(null); setReturningDumpExam(null); setError('') }}><ArrowLeft size={15}/>Choose another exam</button>
+          <ExamDumpAction key={subtestExam.id} examId={subtestExam.id} online={online} premiumActive={premiumActive} returning={returningDumpExam === subtestExam.id} onReturnHandled={finishDumpReturn}/>
+        </div>
+        <div className="mock-mode-heading"><span className="mock-icon"><GraduationCap size={19}/></span><div><div className="eyebrow spaced">PRACTICE BY EXAM</div><h2>{subtestExam.name}</h2><p>{subtestExam.question_count === 0 ? 'Practice tests are not available for this exam yet.' : premiumActive ? 'Review your saved results or start another attempt.' : 'Choose a test to practice. Premium includes saved results and attempt comparisons.'}</p></div></div>
         {historyLoading && <p className="mock-api-state" role="status">Loading your test results…</p>}
         {historyError && <div className="mock-api-state error" role="alert"><p>{historyError}</p><button className="button subtle-button" onClick={() => setHistoryRefresh(value => value + 1)}>Reload results</button></div>}
         {(!premiumActive || !historyLoading && !historyError) && <div className="mock-choice-list">{makeExamSubtests(subtestExam.question_count ?? 0).map(subtest => {
@@ -715,13 +731,13 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
           {visibleExams.map(exam => {
             const provider = providerName(exam.provider_id, exam.provider_name)
             const bankAvailable = exam.question_bank_available !== false || isAi900Exam(exam)
-            return <button type="button" className="exam-cert-card" key={exam.id} aria-label={`Open ${exam.name}`} disabled={working || !bankAvailable} onClick={() => setSubtestExam(exam)}>
+            return <button type="button" className="exam-cert-card" key={exam.id} aria-label={`Open ${exam.name}`} disabled={working || !(bankAvailable || exam.dump_available)} onClick={() => setSubtestExam(exam)}>
               <span className="exam-cert-card-top"><span className="provider-mark"><b>{providerBadge(provider)}</b></span><ChevronRight size={18}/></span>
               <span className="exam-cert-card-copy"><b>{exam.name}</b><small>{exam.exam_code} · {exam.level}</small>
                 {isRetiredExam(exam) && <em className="exam-bank-unavailable">Retired exam · published practice questions remain available</em>}
                 {!bankAvailable && <em className="exam-bank-unavailable">A practice question bank is not available yet.</em>}
               </span>
-              <span className="exam-cert-card-action">{working ? 'Loading exam…' : bankAvailable ? 'Start practice exam' : 'Unavailable'} <ArrowRight size={15}/></span>
+              <span className="exam-cert-card-action">{working ? 'Loading exam…' : bankAvailable ? 'Start practice exam' : exam.dump_available ? 'View dumps' : 'Unavailable'} <ArrowRight size={15}/></span>
             </button>
           })}
         </div>}

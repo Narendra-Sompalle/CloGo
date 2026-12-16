@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from app import models as m
 from app.core.config import settings
+from app.models.exam_dumps import ExamDump
+from app.services.exam_dumps import credential_dump, save_dump
 from app.services.course_assets import remove_replaced_course_files, save_course_image
 from app.schemas.onboarding import (
     CertificateOnboardMetadata,
@@ -204,13 +206,40 @@ def _bank_is_same(db: Session, question_set: m.ExamQuestionSet, bank) -> bool:
 
 
 def _canonical_hash(metadata: CertificateOnboardMetadata, files: dict[str, bytes], method: str, credential_id):
+    payload = metadata.model_dump(mode="json")
+    for source, serialized in zip(metadata.learning_topics, payload["learning_topics"]):
+        if "placement" not in source.model_fields_set:
+            serialized.pop("placement")
+    if metadata.exam_dump is None:
+        # Preserve the hash of existing onboarding requests and receipts.
+        payload.pop("exam_dump")
+        payload.pop("dump_only")
     snapshot = {
         "method": method,
         "credential_id": str(credential_id) if credential_id else None,
-        "metadata": metadata.model_dump(mode="json"),
+        "metadata": payload,
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},
     }
     return hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _order_course_topics(db: Session, links: list[m.PathTopic], temporary_start: int):
+    """Keep each lesson and concept together in order of first appearance."""
+    lessons: dict[tuple, dict[str, list[m.PathTopic]]] = {}
+    for link in links:
+        lesson = (True, _norm(link.lesson_title)) if link.lesson_title else (False, link.topic_id)
+        concept = _norm(link.concept_title) if link.concept_title else ""
+        lessons.setdefault(lesson, {}).setdefault(concept, []).append(link)
+    ordered = [link for concepts in lessons.values() for group in concepts.values() for link in group]
+    if all(link.position == position for position, link in enumerate(ordered)):
+        return
+    # Move through unused positions before assigning final positions, since a
+    # course cannot have two topics at the same position even during a flush.
+    for position, link in enumerate(ordered, temporary_start):
+        link.position = position
+    db.flush()
+    for position, link in enumerate(ordered):
+        link.position = position
 
 
 def onboard_certificate(
@@ -262,6 +291,29 @@ def onboard_certificate(
         raise HTTPException(404, "Certificate not found")
     if current_credential is not None and current_credential.category.provider_id != cert.provider_id:
         _error(422, "validation_error", "Certificate provider cannot be changed", {"metadata.certificate.provider_id": "Provider does not match the certificate being edited"})
+    dump = metadata.exam_dump
+    if dump and dump.file_part and dump.file_part not in files:
+        _error(422, "validation_error", "The dump PDF is missing", {f"files.{dump.file_part}": "Include the PDF from the ZIP"})
+    if dump and dump.file_part is None and (
+        current_credential is None or credential_dump(db, current_credential.id) is None
+    ):
+        raise HTTPException(422, "Upload a PDF before setting dump prices")
+    if metadata.dump_only:
+        if current_credential is None:
+            raise HTTPException(422, "Choose an existing certification or include its lesson content in the ZIP")
+        if set(files) != {dump.file_part}:
+            raise HTTPException(422, "A dump-only update requires a single PDF")
+        save_dump(db, current_credential, dump, files[dump.file_part])
+        response = CertificateOnboardResponse(
+            certificate_id=current_credential.id, topic_ids=[], pdf_sources=[], quizzes=[], quiz_question_ids=[],
+        )
+        db.add(m.CertificateOnboardingRequest(
+            idempotency_key=key, request_hash=digest, credential_id=current_credential.id,
+            response_json=response.model_dump(mode="json"),
+        ))
+        db.commit()
+        return response
+
     replace_related_content = bool(current_credential and metadata.replace_related_content)
     if method == "POST" and category:
         duplicate_query = select(m.Credential.id).where(
@@ -307,6 +359,8 @@ def onboard_certificate(
     }
     if metadata.cover_image_file_part:
         file_names.add(metadata.cover_image_file_part)
+    if dump and dump.file_part:
+        file_names.add(dump.file_part)
     if set(files) != file_names:
         extra = sorted(set(files) - file_names)
         details = {}
@@ -571,6 +625,7 @@ def onboard_certificate(
             topic.content_status = "published"
             learning_topic_results.append(OnboardLearningTopicResult(
                 id=topic.id,
+                placement=source.placement,
                 title=topic.title,
                 slug=topic.slug,
                 content_html=topic.content_html,
@@ -923,7 +978,13 @@ def onboard_certificate(
                     version=question_set.version, status="published",
                 )
 
-        if replace_related_content and bank_exam is not None:
+        if dump:
+            save_dump(
+                db, current_credential, dump, files[dump.file_part] if dump.file_part else None,
+                practice_result.exam_id if practice_result and dump.file_part else None,
+            )
+
+        if replace_related_content and bank_exam is not None and (practice_result or not dump):
             current_set_id = practice_result.question_set_id if practice_result else None
             prior_sets = db.scalars(select(m.ExamQuestionSet).where(
                 m.ExamQuestionSet.exam_id == bank_exam.id,
@@ -975,6 +1036,9 @@ def onboard_certificate(
             db.flush()
 
         if course_path:
+            db.execute(select(m.CertificationPath.id).where(
+                m.CertificationPath.id == course_path.id
+            ).with_for_update())
             linked = db.scalars(select(m.PathCredential).where(
                 m.PathCredential.path_id == course_path.id
             ).order_by(m.PathCredential.position)).all()
@@ -987,7 +1051,8 @@ def onboard_certificate(
             linked_topics = db.scalars(select(m.PathTopic).where(
                 m.PathTopic.path_id == course_path.id
             ).order_by(m.PathTopic.position)).all()
-            existing_topic_ids = {link.topic_id for link in linked_topics}
+            memberships = {link.topic_id: link for link in linked_topics}
+            had_placement = any(link.lesson_title for link in linked_topics)
             next_topic_position = max((link.position for link in linked_topics), default=-1) + 1
             topic_ids = auto_path_topic_ids
             course_path.is_published = True
@@ -996,7 +1061,7 @@ def onboard_certificate(
                     if link.topic_id not in topic_ids:
                         topic = db.get(m.Topic, link.topic_id)
                         db.delete(link)
-                        existing_topic_ids.discard(link.topic_id)
+                        del memberships[link.topic_id]
                         if topic is not None:
                             other_membership = db.scalar(select(m.PathTopic.path_id).where(
                                 m.PathTopic.topic_id == topic.id,
@@ -1010,12 +1075,26 @@ def onboard_certificate(
                                 )).all():
                                     old_quiz.status = "archived"
             for topic_id in topic_ids:
-                if topic_id not in existing_topic_ids:
-                    db.add(m.PathTopic(
+                if topic_id not in memberships:
+                    link = m.PathTopic(
                         path_id=course_path.id, topic_id=topic_id,
                         position=next_topic_position, is_required=True,
-                    ))
+                    )
+                    db.add(link)
+                    memberships[topic_id] = link
                     next_topic_position += 1
+            for source in metadata.learning_topics:
+                if replace_related_content or "placement" in source.model_fields_set:
+                    topic_id = resolved_topics[_norm(source.topic_title)].id
+                    membership = memberships[topic_id]
+                    membership.lesson_title = source.placement.lesson if source.placement else None
+                    membership.concept_title = source.placement.concept if source.placement else None
+            if had_placement or any(link.lesson_title for link in memberships.values()):
+                ordered_links = (
+                    [memberships[topic_id] for topic_id in topic_ids]
+                    if replace_related_content else list(memberships.values())
+                )
+                _order_course_topics(db, ordered_links, next_topic_position)
             if replace_related_content:
                 topic_minutes = db.scalar(select(func.coalesce(func.sum(m.Topic.duration_minutes), 0)).where(
                     m.Topic.id.in_(topic_ids)
@@ -1297,6 +1376,8 @@ def delete_certificate_onboarding(db: Session, credential_id: uuid.UUID) -> None
         if referenced_elsewhere is None:
             db.delete(question_set)
 
+    for dump in db.scalars(select(ExamDump).where(ExamDump.credential_id == credential_id)):
+        db.delete(dump)
     for receipt in receipts:
         db.delete(receipt)
     db.commit()

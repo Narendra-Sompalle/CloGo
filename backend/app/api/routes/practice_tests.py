@@ -12,6 +12,7 @@ from app import models as m
 from app.api.dependencies import learner_or_404, require_owned_learner_request, write_enabled
 from app.database.session import get_db
 from app.core.config import settings
+from app.models.exam_dumps import ExamDump
 from app.services.challenge_practice import public_question
 from app.services.exam_sessions import lock_exam_session, save_exam_checkpoint, start_exam_session, submission_payload
 from app.services.subscriptions import premium_expiry, require_premium
@@ -60,6 +61,7 @@ def list_exams(provider_id: str | None = None, db: Session = Depends(get_db)):
     rows = db.scalars(
         query.order_by(m.CertificationExam.provider_id, m.CertificationExam.name)
     ).all()
+    dump_exam_ids = set(db.scalars(select(ExamDump.exam_id)))
     result = []
     for exam in rows:
         # Older onboarding deletes could leave the exam catalog row behind.
@@ -103,6 +105,7 @@ def list_exams(provider_id: str | None = None, db: Session = Depends(get_db)):
                 "level": exam.level,
                 "availability": exam.availability,
                 "question_bank_available": has_questions,
+                "dump_available": exam.id in dump_exam_ids,
                 "question_count": question_count,
                 "question_bank_source": latest.source if has_questions else None,
             }

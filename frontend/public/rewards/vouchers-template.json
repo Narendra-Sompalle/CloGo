@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "vouchers": [
+    {
+      "merchant_name": "Example Market · TEST ONLY",
+      "code": "DEMO-EXAMPLE-NON-REDEEMABLE-001",
+      "expiry_days": 30
+    },
+    {
+      "merchant_name": "Example Cafe · TEST ONLY",
+      "code": "DEMO-EXAMPLE-NON-REDEEMABLE-002"
+    }
+  ]
+}

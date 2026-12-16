@@ -1,15 +1,22 @@
-import re
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, false, func, or_, select, exists
-from sqlalchemy.orm import Session
+from sqlalchemy import false, func, select, exists
+from sqlalchemy.orm import Session, selectinload
 from typing import Literal
 from app import models as m
+from app.services.course_concepts import course_concepts
 from app.database.session import get_db
 from app.api.routes.quiz_challenges import current_learner
 from app.api.dependencies import page, topic_detail
 from app.services.course_assets import asset_url
-from app.services.roadmap_links import roadmap_step_credential_id
+from app.services.certification_roadmaps import roadmap_responses
+from app.services.catalog_visibility import (
+    expired_catalog_items,
+    expired_credential_condition,
+    matches_expired_credential,
+    published_course_condition,
+    published_roadmaps,
+)
 from app.schemas.responses import (
     CredentialDirectoryResponse,
     CredentialPathwayResponse,
@@ -23,47 +30,6 @@ from app.schemas.responses import (
 router = APIRouter()
 
 
-def _expired_credential_condition(as_of):
-    return or_(
-        m.Credential.status == "retired",
-        and_(
-            m.Credential.status == "retiring",
-            m.Credential.status_effective_at.is_not(None),
-            m.Credential.status_effective_at <= as_of,
-        ),
-    )
-
-
-def _normalised_catalog_text(value: str | None) -> str:
-    return re.sub(r"[^A-Z0-9]", "", (value or "").upper())
-
-
-def _expired_catalog_items(db: Session, provider_id: str, as_of):
-    return db.execute(
-        select(m.Credential.code, m.Credential.name)
-        .join(m.CredentialCategory, m.CredentialCategory.id == m.Credential.category_id)
-        .where(
-            m.CredentialCategory.provider_id == provider_id,
-            _expired_credential_condition(as_of),
-        )
-    ).all()
-
-
-def _matches_expired_credential(value: str, name: str, expired_items) -> bool:
-    normalized_value = _normalised_catalog_text(value)
-    normalized_name = _normalised_catalog_text(name)
-    return any(
-        (code and _normalised_catalog_text(code) in normalized_value)
-        or (
-            bool(_normalised_catalog_text(expired_name))
-            and (
-                _normalised_catalog_text(expired_name) in normalized_name
-                or _normalised_catalog_text(expired_name) in normalized_value
-            )
-        )
-        for code, expired_name in expired_items
-    )
-
 @router.get("/api/v1/providers", tags=["catalog"], response_model=list[ProviderResponse])
 def providers(db: Session = Depends(get_db)):
     return db.scalars(select(m.Provider).order_by(m.Provider.name)).all()
@@ -75,10 +41,7 @@ def learning_catalog(actor=Depends(current_learner), db: Session = Depends(get_d
     provider_rows = db.scalars(select(m.Provider).order_by(m.Provider.name)).all()
     paths = db.scalars(
         select(m.CertificationPath)
-        .where(
-            m.CertificationPath.is_published.is_(True),
-            exists(select(1).where(m.PathCredential.path_id == m.CertificationPath.id)),
-        )
+        .where(published_course_condition())
         .order_by(m.CertificationPath.position, m.CertificationPath.name)
     ).all()
     result = []
@@ -119,8 +82,7 @@ def public_learning_catalog(db: Session = Depends(get_db)):
         select(func.count()).select_from(m.PathTopic).where(
             m.PathTopic.path_id == m.CertificationPath.id).scalar_subquery().label('topic_count'))
         .join(m.Provider, m.Provider.id == m.CertificationPath.provider_id)
-        .where(m.CertificationPath.is_published.is_(True), exists(select(1).where(
-            m.PathCredential.path_id == m.CertificationPath.id)))
+        .where(published_course_condition())
         .order_by(m.CertificationPath.position, m.CertificationPath.name)).all()
     assets = db.scalars(select(m.CertificationAsset)
         .where(m.CertificationAsset.certification_path_id.in_([path.id for path, _, _ in paths]),
@@ -181,45 +143,16 @@ def certification_journeys(
         )
     as_of = datetime.now(timezone.utc).date()
     rows = db.scalars(
-        page(q.order_by(m.CertificationJourney.title), limit, offset)
-    ).all()
+        q.options(selectinload(m.CertificationJourney.steps))
+        .order_by(m.CertificationJourney.title, m.CertificationJourney.id)
+    )
     result = []
-    for journey in rows:
-        expired_items = _expired_catalog_items(db, journey.provider_id, as_of)
-        steps = db.scalars(
-            select(m.CertificationJourneyStep)
-            .where(m.CertificationJourneyStep.journey_id == journey.id)
-            .order_by(m.CertificationJourneyStep.position)
-        ).all()
-        active_steps = [
-            step for step in steps
-            if not _matches_expired_credential(step.exam, step.name, expired_items)
-        ]
-        if not active_steps:
-            continue
-        result.append({
-            "id": journey.id,
-            "provider_id": journey.provider_id,
-            "area": journey.area,
-            "role": journey.role,
-            "title": journey.title,
-            "summary": journey.summary,
-            "steps": [
-                {
-                    "id": step.id,
-                    "credential_id": roadmap_step_credential_id(db, step.id),
-                    "name": step.name,
-                    "exam": step.exam,
-                    "exam_code": step.exam if re.fullmatch(r"[A-Z]{2,}-[A-Z0-9-]+", step.exam) else None,
-                    "note": step.note,
-                    "url": step.url,
-                    "optional": step.is_optional,
-                    "required": step.is_required,
-                }
-                for step in active_steps
-            ],
-        })
-    return result
+    for index, item in enumerate(published_roadmaps(db, rows, as_of)):
+        if index >= offset:
+            result.append(item)
+        if len(result) == limit:
+            break
+    return roadmap_responses(db, result)
 
 
 @router.get("/api/v1/credential-directory", tags=["catalog"], response_model=CredentialDirectoryResponse)
@@ -258,7 +191,7 @@ def credential_directory(
             | m.Credential.note.ilike(f"%{search}%")
         )
     as_of = datetime.now(timezone.utc).date()
-    q = q.where(~_expired_credential_condition(as_of))
+    q = q.where(~expired_credential_condition(as_of))
     if status == "retired":
         # Expired credentials are retained for admin history but never shown
         # through the public directory.
@@ -322,7 +255,7 @@ def credential_directory(
 @router.get("/api/v1/credential-pathways", tags=["catalog"], response_model=list[CredentialPathwayResponse])
 def credential_pathways(provider_id: str, db: Session = Depends(get_db)):
     as_of = datetime.now(timezone.utc).date()
-    expired_items = _expired_catalog_items(db, provider_id, as_of)
+    expired_items = expired_catalog_items(db, provider_id, as_of)
     rows = db.scalars(
         select(m.CredentialPathway)
         .where(m.CredentialPathway.provider_id == provider_id)
@@ -337,7 +270,7 @@ def credential_pathways(provider_id: str, db: Session = Depends(get_db)):
         ).all()
         active_steps = [
             step.label for step in steps
-            if not _matches_expired_credential(step.label, step.label, expired_items)
+            if not matches_expired_credential(step.label, step.label, expired_items)
         ]
         if active_steps:
             result.append({"title": pathway.title, "steps": active_steps})
@@ -353,10 +286,7 @@ def paths(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    q = select(m.CertificationPath).where(
-        m.CertificationPath.is_published.is_(True),
-        exists(select(1).where(m.PathCredential.path_id == m.CertificationPath.id)),
-    )
+    q = select(m.CertificationPath).where(published_course_condition())
     if provider_id:
         q = q.where(m.CertificationPath.provider_id == provider_id)
     if level:
@@ -427,11 +357,13 @@ def path_detail(path_id: str, db: Session = Depends(get_db)):
         "position": path.position,
         "is_published": path.is_published,
         "credentials": _path_credentials(db, path_id),
+        "concepts": [concept.public() for concept in course_concepts([pt for pt, _ in rows])],
         "topics": [
             {
                 **topic_detail(db, t),
                 "position": pt.position,
                 "is_required": pt.is_required,
+                "placement": pt.placement,
             }
             for pt, t in rows
         ],

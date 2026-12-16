@@ -85,6 +85,9 @@ const rows = (value: any): ApiRecord[] => Array.isArray(value) ? value : ['items
 const text = (value: any, fallback = '') => typeof value === 'string' ? value : fallback
 const mapTopic = (raw: ApiRecord): Topic => ({
   required: raw.is_required !== false,
+  ...(raw.placement?.lesson && raw.placement?.concept ? {
+    placement: { lesson: text(raw.placement.lesson), concept: text(raw.placement.concept) },
+  } : {}),
   id: String(raw.id ?? raw.topic_id ?? ''), title: text(raw.title ?? raw.name, 'Untitled topic'), duration: text(raw.duration, raw.duration_minutes ? `${raw.duration_minutes} min` : ''),
   summary: text(raw.summary ?? raw.description), keyTerms: rows(raw.key_terms ?? raw.keyTerms ?? raw.terms).map(item => String(item.name ?? item)),
   example: text(raw.example), simple: text(raw.simple_explanation), simpleExample: text(raw.simple_example), contentHtml: text(raw.content_html ?? raw.lesson_html), docs: rows(raw.assets ?? raw.documentation_links).map(asset => ({ title: text(asset.title ?? asset.name, 'Learning resource'), provider: providerName(asset.provider_name ?? asset.provider ?? asset.provider_id), topic: text(asset.topic ?? asset.topic_label, ''), url: text(asset.url ?? asset.href), sample: Boolean(asset.is_sample) })), questions: [],
@@ -106,7 +109,11 @@ export const getCatalog = async (): Promise<Certification[]> => {
     })
     const credentialRecords = rows(raw.credentials)
     const credentials = credentialRecords.map(credential => ({ id: text(credential.id ?? credential.credential_id), name: text(credential.name ?? credential.credential_name, 'Credential'), code: text(credential.code ?? credential.exam_code ?? credential.credential_code ?? credential.certificate_number), status: text(credential.status) }))
-    return { id, provider, name: text(raw.name ?? raw.title, 'Learning path'), level: text(raw.level, 'All levels'), hours: Number(raw.hours ?? raw.estimated_hours ?? 0), description: text(raw.description ?? raw.summary), topics, imageUrl: text(coverAsset?.public_url), imageAlt: text(coverAsset?.alt_text), credentials }
+    const concepts = rows(raw.concepts).map(concept => ({
+      id: text(concept.id), title: text(concept.title),
+      sections: rows(concept.sections).map(section => ({ title: text(section.title), topic_ids: rows(section.topic_ids).map(String) })),
+    }))
+    return { id, provider, name: text(raw.name ?? raw.title, 'Learning path'), level: text(raw.level, 'All levels'), hours: Number(raw.hours ?? raw.estimated_hours ?? 0), description: text(raw.description ?? raw.summary), topics, concepts, imageUrl: text(coverAsset?.public_url), imageAlt: text(coverAsset?.alt_text), credentials }
   })
 }
 export const getLearningPath = async (pathId: string) => (await getCatalog()).find(path => path.id === pathId) ?? null
@@ -135,6 +142,8 @@ export const getLearnerProgress = async (learnerId: string, catalogPromise: Prom
   return {
     activePathId: savedProgress.active_path_id ?? '',
     topicStatus: status,
+    readTopics: rows(savedProgress.read_topics).map(String),
+    lastLessonTopics: savedProgress.last_lesson_topics ?? {},
     savedTopics: savedTopics.map(item => item.topic_id),
     attempts: attempts.map(item => ({ id: item.id, pathId: item.path_id ?? pathForTopic(item.topic_id), topicId: item.topic_id, score: item.score, total: item.total_questions, passed: item.passed, date: item.attempted_at.slice(0, 10), concepts: [] })),
     activity: activity.map(item => ({ label: item.label, date: item.occurred_at.slice(0, 10) })),

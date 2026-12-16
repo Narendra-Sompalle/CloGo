@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import Field, HttpUrl, field_validator, model_validator
 
 from app.schemas.common import RequestModel
+from app.schemas.content import CourseTopicPlacement
 
 
 class OnboardCertificateFields(RequestModel):
@@ -32,6 +33,7 @@ class OnboardPdfSource(RequestModel):
 
 class OnboardLearningTopic(RequestModel):
     topic_id: str | None = Field(default=None, max_length=100)
+    placement: CourseTopicPlacement | None = None
     topic_title: str = Field(min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=250)
     slug: str = Field(min_length=1, max_length=180)
@@ -205,6 +207,21 @@ class OnboardPracticeBank(RequestModel):
     questions: list[OnboardPracticeQuestion] = Field(default_factory=list, max_length=500)
 
 
+class ExamDumpPricing(RequestModel):
+    free_price_minor: int = Field(ge=0, le=100_000_000, strict=True)
+    premium_price_minor: int = Field(ge=0, le=100_000_000, strict=True)
+
+    @model_validator(mode="after")
+    def validate_prices(self):
+        if self.premium_price_minor and self.premium_price_minor >= self.free_price_minor:
+            raise ValueError("The Premium price must be lower than the Free plan price")
+        return self
+
+
+class OnboardExamDump(ExamDumpPricing):
+    file_part: str | None = Field(default=None, min_length=1, max_length=100)
+    filename: str = Field(min_length=5, max_length=255, pattern=r"^[^/\\\x00-\x1f\x7f]+\.[pP][dD][fF]$")
+
 class CertificateOnboardMetadata(RequestModel):
     certificate: OnboardCertificateFields
     journey_step_id: UUID | None = None
@@ -218,6 +235,8 @@ class CertificateOnboardMetadata(RequestModel):
     learning_topics: list[OnboardLearningTopic] = Field(default_factory=list, max_length=50)
     quiz_questions: list[OnboardQuizQuestion] = Field(default_factory=list, max_length=500)
     practice_bank: OnboardPracticeBank | None = None
+    exam_dump: OnboardExamDump | None = None
+    dump_only: bool = False
 
     @field_validator("course_path_id", mode="before")
     @classmethod
@@ -231,9 +250,16 @@ class CertificateOnboardMetadata(RequestModel):
     def validate_unique_source_names(self):
         if self.practice_bank is not None and not self.practice_bank.questions:
             self.practice_bank = None
+        if self.dump_only and (
+            self.exam_dump is None or not self.exam_dump.file_part or self.pdf_sources or self.learning_topics or
+            self.quiz_questions or self.practice_bank or self.cover_image_file_part or self.replace_related_content
+        ):
+            raise ValueError("A dump-only update must contain only the dump PDF and its prices")
         parts = [source.file_part for source in [*self.pdf_sources, *self.learning_topics]]
         if self.cover_image_file_part:
             parts.append(self.cover_image_file_part)
+        if self.exam_dump and self.exam_dump.file_part:
+            parts.append(self.exam_dump.file_part)
         slugs = [source.slug.casefold() for source in self.pdf_sources]
         topic_slugs = [source.slug.casefold() for source in self.learning_topics]
         topic_titles = [" ".join(source.topic_title.split()).casefold() for source in self.learning_topics]
@@ -283,6 +309,7 @@ class OnboardQuizResult(RequestModel):
 
 class OnboardLearningTopicResult(RequestModel):
     id: str
+    placement: CourseTopicPlacement | None = None
     title: str
     slug: str
     content_html: str

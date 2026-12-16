@@ -102,6 +102,44 @@ curl http://localhost:8000/api/v1/learners/00000000-0000-4000-8000-000000000001/
 
 ## Administrator content management
 
+### Course ZIP structure
+
+Group topics in `metadata.json` with a top-level `lessons` array. List the concepts inside each lesson and the topics inside each concept, in the order learners should study them. Keep the existing `certificate` metadata alongside `lessons`.
+
+```json
+{
+  "lessons": [
+    {
+      "title": "Cloud fundamentals",
+      "concepts": [
+        {
+          "title": "Service models",
+          "topics": [
+            "topics/fundamentals/service-models/iaas.json",
+            "topics/fundamentals/service-models/paas.json"
+          ]
+        },
+        {
+          "title": "Cloud deployment",
+          "topics": ["topics/fundamentals/deployment/public-cloud.json"]
+        }
+      ]
+    },
+    {
+      "title": "Cloud operations",
+      "concepts": [
+        {
+          "title": "Monitoring",
+          "topics": ["topics/operations/monitoring/metrics.json"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+For `topics/fundamentals/service-models/iaas.json`, put the HTML in `lessons/fundamentals/service-models/iaas.html` and any quiz in `questions/topics/fundamentals/service-models/iaas.json`. You can also use the existing flat folders, reference HTML or quiz files explicitly from the topic metadata, or put topic objects directly in a concept's `topics` array. Keep topic titles and slugs unique within the package. Each topic still has its own HTML, quiz, and learner progress. Admin previews display the group for each topic, and learners can browse the groups in the course outline. Existing flat packages remain supported.
+
 Revision `0020_admin_accounts` adds the `users.is_admin` role flag. Sign up remains a normal learner flow; a browser login response and `GET /api/v1/auth/me` include `user.is_admin`. The frontend should use that flag to send an administrator to its admin dashboard after the shared login page. The backend independently enforces the role: all `/api/v1/content/*` writes and content-asset uploads/edits require an authenticated administrator. Public catalog and learner reads remain public or learner-authenticated as before.
 
 Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and optionally `ADMIN_DISPLAY_NAME` in the local ignored `.env`, then run:

@@ -7,7 +7,8 @@ import { createServer } from 'vite'
 const vite = await createServer({ configFile: new URL('../vite.config.ts', import.meta.url).pathname, server: { middlewareMode: true, hmr: false }, appType: 'custom' })
 after(async () => vite.close())
 const { Catalog, PathView, CourseCertificateViewer } = await vite.ssrLoadModule('/src/App.tsx')
-const { requiredLessonsComplete, earnedCertificate, certificateShareRequest, certificateShareUrl, isPublicCertificateLink, certificatePostText } = await vite.ssrLoadModule('/src/courseCompletion.ts')
+const { courseProgress, hasCourseProgress, requiredLessonsComplete, earnedCertificate, certificateShareRequest, certificateShareUrl, isPublicCertificateLink, certificatePostText } = await vite.ssrLoadModule('/src/courseCompletion.ts')
+const { studyContinuation } = await vite.ssrLoadModule('/src/courseRoutes.ts')
 const { default: CertificateShare } = await vite.ssrLoadModule('/src/CertificateShare.tsx')
 const { default: CourseCompletionScreen } = await vite.ssrLoadModule('/src/CourseCompletionScreen.tsx')
 const { recoverCompletedCourseCertificates } = await vite.ssrLoadModule('/src/service.ts')
@@ -16,6 +17,67 @@ const noop = () => {}
 const course = { id: 'course', name: 'Cloud Foundations', provider: 'AWS', level: 'Beginner', hours: 1, description: 'Cloud lessons', topics: [{ id: 'required', title: 'Cloud Basics', duration: '5 min' }, { id: 'optional', title: 'More Cloud', duration: '3 min', required: false }] }
 const progress = { activePathId: 'another-course', topicStatus: { 'course:required': 'Mastered' }, attempts: [], savedTopics: [], activity: [] }
 const certificate = { id: 'certificate', pathId: 'course', learnerName: 'Taylor', courseName: course.name, provider: course.provider, issuedAt: '2026-11-12T10:00:00Z', expiresAt: '2027-11-12T10:00:00Z', status: 'issued', validityStatus: 'valid', certificateNumber: 'CP-1234', score: 9, totalQuestions: 10, scorePercentage: 90, downloadUrl: '/api/v1/learners/me/certificates/cert/download' }
+
+const groupedCourse = {
+  ...course,
+  topics: ['intro', 'models', 'network'].map(id => ({ id, title: id, duration: '5 min' })),
+  concepts: [{ id: 'cloud', title: 'Cloud Concepts', sections: [
+    { title: 'Cloud Computing', topic_ids: ['intro', 'models'] },
+    { title: 'Networking', topic_ids: ['network'] },
+  ] }],
+}
+
+test('study continuation returns to the saved topic, pending quiz, failed quiz, or next concept', () => {
+  const reading = { ...progress, topicStatus: {}, lastLessonTopics: { course: 'models' } }
+  assert.equal(hasCourseProgress(groupedCourse, reading), true)
+  const savedTopic = studyContinuation(groupedCourse, reading)
+  assert.equal(savedTopic.stage, 'reading')
+  assert.equal(savedTopic.topic.id, 'models')
+  const ready = { ...reading, readTopics: ['course:intro', 'course:models'] }
+  const pendingQuiz = studyContinuation(groupedCourse, ready)
+  assert.equal(pendingQuiz.stage, 'quiz')
+  assert.equal(pendingQuiz.page.view, 'topic')
+  assert.equal(pendingQuiz.topic.id, 'models')
+  const failed = { ...ready, topicStatus: { 'course:intro': 'Needs review', 'course:models': 'Needs review' } }
+  assert.equal(studyContinuation(groupedCourse, failed).stage, 'retry')
+  const passed = { ...ready, topicStatus: { 'course:intro': 'Mastered', 'course:models': 'Mastered' } }
+  assert.equal(studyContinuation(groupedCourse, passed).topic.id, 'network')
+})
+
+test('course progress counts each read topic and each passed concept quiz once', () => {
+  const started = { ...progress, topicStatus: {}, readTopics: ['course:intro', 'course:intro', 'other:models'] }
+  assert.equal(hasCourseProgress(groupedCourse, started), true)
+  assert.equal(courseProgress(groupedCourse, started).percent, 20)
+  const readAll = { ...started, readTopics: ['course:intro', 'course:models', 'course:network'] }
+  assert.equal(courseProgress(groupedCourse, readAll).percent, 60)
+  assert.equal(courseProgress(groupedCourse, readAll).complete, false)
+  const failed = { ...readAll, topicStatus: { 'course:intro': 'Needs review', 'course:models': 'Needs review' } }
+  assert.equal(courseProgress(groupedCourse, failed).percent, 60)
+  const passed = { ...failed, topicStatus: { 'course:intro': 'Mastered', 'course:models': 'Mastered' } }
+  assert.equal(courseProgress(groupedCourse, passed).percent, 80)
+  assert.equal(courseProgress(groupedCourse, { ...passed, topicStatus: { ...passed.topicStatus, 'course:network': 'Mastered' } }).percent, 100)
+})
+
+test('course progress counts historical mastery as reading and respects optional lessons and certificates', () => {
+  const read = { ...progress, topicStatus: {}, readTopics: ['course:required'] }
+  assert.equal(courseProgress(course, read).percent, 25)
+  assert.equal(courseProgress(course, progress).topicsRead, 1)
+  assert.equal(courseProgress(course, progress).percent, 100)
+  assert.equal(courseProgress(groupedCourse, null, true).percent, 100)
+  assert.equal(courseProgress({ ...course, topics: [] }, read).percent, 0)
+})
+
+test('catalog shows course progress for a topic read before its quiz', () => {
+  const reading = { ...progress, topicStatus: {}, readTopics: ['course:intro'] }
+  const html = renderToStaticMarkup(React.createElement(Catalog, {
+    items: [groupedCourse], certificates: [], providers: ['AWS'], provider: 'All providers',
+    level: 'All levels', search: '', progress: reading, refreshing: false, error: '',
+    setProvider: noop, setLevel: noop, setSearch: noop, onPath: noop, onRefresh: noop,
+  }))
+  assert.match(html, /1 of 3 topics read/)
+  assert.match(html, /aria-valuenow="20"/)
+  assert.match(html, /Continue learning/)
+})
 
 test('course completion requires all required lessons, excluding optional lessons and empty courses', () => {
   assert.equal(requiredLessonsComplete(course, progress), true)

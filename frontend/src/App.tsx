@@ -6,6 +6,8 @@ import PageIntro from './adventure/PageIntro'
 import AdventureShell from './adventure/AdventureShell'
 import AdventureDashboard from './adventure/AdventureDashboard'
 import AdventurePath from './adventure/AdventurePath'
+import CourseRoad from './adventure/CourseRoad'
+import ConceptStudy from './adventure/ConceptStudy'
 import AdventureQuiz from './adventure/AdventureQuiz'
 import type { QuizResult } from './adventure/types'
 import { AdventureProvider } from './adventure/AdventureState'
@@ -15,14 +17,15 @@ import ChallengeNotifications from './ChallengeNotifications'
 import CertificateShare from './CertificateShare'
 import CertificateArtwork, { CertificateDownload } from './CertificateArtwork'
 import CourseCompletionScreen from './CourseCompletionScreen'
+import CourseImage from './CourseImage'
 import SectionRewardCelebration, { earnedSectionReward, type SectionReward } from './SectionRewardCelebration'
-import { earnedCertificate, hasCourseProgress, requiredLessonsComplete } from './courseCompletion'
+import { courseProgress, earnedCertificate, hasCourseProgress, requiredLessonsComplete } from './courseCompletion'
 import MarkdownMessage from './MarkdownMessage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, Award, BookOpen, BrainCircuit, Check, CheckCircle2, ChevronRight, Clock3, Cloud, Database, GraduationCap, GripVertical, ListChecks, Map, MessageCircle, RefreshCw, Search, Send, ShieldCheck, X } from 'lucide-react'
 import { examDraftKey, getCatalog, getCourseCertificates, getLearnerProgress, topicStatus, certificateFromFinalExam, recoverCompletedCourseCertificates } from './service'
 import { api, ApiError, isAiUsageSummary, type AccountUser, type AiUsageSummary, type ApiRecord, type CertificationRecommendation } from './api'
-import type { Certification, CertificationJourney, CourseCertificate, LearnerProgress, Provider, Question, Topic, TopicStatus } from './types'
+import type { Certification, CertificationJourney, CourseCertificate, CourseConcept, LearnerProgress, Provider, Question, Topic, TopicStatus } from './types'
 import LoginScreen from './LoginScreen'
 import AdminInvitation from './AdminInvitation'
 import AccountDeletion from './AccountDeletion'
@@ -47,7 +50,8 @@ import { safeLessonPreviewDocument } from './safeHtml'
 import OfflineLessons, { DeviceLessonLibrary } from './OfflineLessons'
 import PublicLanding from './PublicLanding'
 import { clearOfflineLessons, listOfflineLessons, markOfflineLessonsStale, refreshOfflineLessons, saveOfflineLesson, type OfflineLesson } from './offlineLessons'
-import { topicIsUnlocked } from './topicAccess'
+import { conceptForTopic, conceptIsMastered, conceptIsUnlocked, conceptTopicIds, topicIsRead } from './topicAccess'
+import { isLearningRoute, learningPageIsUnlocked, learningUrl, resolveLearningPage, studyContinuation, topicPage, type LearningPage } from './courseRoutes'
 
 const screenPaths: Partial<Record<Screen, string>> = {
   dashboard: '/', challenges: '/quiz-challenges',
@@ -73,13 +77,17 @@ const aiUnavailableMessage = (usage: AiUsageSummary) => {
 }
 const PASS = 70
 const EMPTY_LEARNER_PROGRESS: LearnerProgress = { activePathId: '', topicStatus: {}, savedTopics: [], attempts: [], activity: [] }
-const pathPercent = (path: Certification, progress: LearnerProgress) => path.topics.length ? Math.round(path.topics.filter(topic => topicStatus(progress, path.id, topic.id) === 'Mastered').length / path.topics.length * 100) : 0
+const mergeReadingProgress = (saved: LearnerProgress, current: LearnerProgress | null): LearnerProgress => ({
+  ...saved,
+  readTopics: [...new Set([...(saved.readTopics ?? []), ...(current?.readTopics ?? [])])],
+  lastLessonTopics: { ...saved.lastLessonTopics, ...current?.lastLessonTopics },
+})
 const pathTopicsComplete = requiredLessonsComplete
 const nextPathAfterCertificate = (catalog: Certification[], progress: LearnerProgress, certificates: CourseCertificate[], completedPathId: string) => {
   const completed = new Set([...certificates.map(certificate => certificate.pathId), ...catalog.filter(path => pathTopicsComplete(path, progress)).map(path => path.id)])
   const remaining = catalog.filter(path => !completed.has(path.id))
-  const started = remaining.filter(path => path.id === progress.activePathId || progress.attempts.some(attempt => attempt.pathId === path.id) || path.topics.some(topic => topicStatus(progress, path.id, topic.id) !== 'Not started'))
-  if (started.length) return started.sort((a, b) => pathPercent(b, progress) - pathPercent(a, progress) || catalog.indexOf(a) - catalog.indexOf(b))[0]
+  const started = remaining.filter(path => path.id === progress.activePathId || progress.attempts.some(attempt => attempt.pathId === path.id) || hasCourseProgress(path, progress))
+  if (started.length) return started.sort((a, b) => courseProgress(b, progress).percent - courseProgress(a, progress).percent || catalog.indexOf(a) - catalog.indexOf(b))[0]
   const completedIndex = catalog.findIndex(path => path.id === completedPathId)
   return [...remaining].sort((a, b) => {
     const ai = catalog.indexOf(a), bi = catalog.indexOf(b)
@@ -88,6 +96,8 @@ const nextPathAfterCertificate = (catalog: Certification[], progress: LearnerPro
 }
 function App() {
   const [route, setRoute] = useState(() => window.location.pathname)
+  const pendingScroll = useRef<number | null>(null)
+  const learningRoute = isLearningRoute(route)
   const previousRoute = useRef(route)
   const examLocation = useRef<string | null>(null)
   const [examFocused, setExamFocused] = useState(false)
@@ -102,16 +112,38 @@ function App() {
         window.dispatchEvent(new Event('cloudpath:exam-navigation'))
         return
       }
+      pendingScroll.current = window.history.state?.cloudpathScroll ?? null
       setRoute(window.location.pathname)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-  const navigate = (path: string) => {
+  const navigate = (path: string, preserveScroll = false) => {
     if (examLocation.current) return
-    if (window.location.pathname !== path) window.history.pushState({}, '', path)
+    if (window.location.pathname !== path) {
+      const state = window.history.state ?? {}
+      const trail: string[] = state.cloudpathTrail ?? []
+      window.history.replaceState({ ...state, cloudpathScroll: window.scrollY }, '')
+      window.history.pushState({ cloudpathTrail: [...trail.slice(-99), window.location.pathname] }, '', path)
+      pendingScroll.current = isLearningRoute(path) ? preserveScroll ? window.scrollY : 0 : null
+    }
     setRoute(path)
   }
+  const returnTo = (path: string) => {
+    if (examLocation.current || window.location.pathname === path) return
+    const trail: string[] = window.history.state?.cloudpathTrail ?? []
+    const index = trail.lastIndexOf(path)
+    if (index >= 0) window.history.go(index - trail.length)
+    else navigate(path)
+  }
+  useLayoutEffect(() => {
+    const offset = pendingScroll.current
+    if (offset === null) return
+    pendingScroll.current = null
+    window.scrollTo({ top: offset, behavior: 'instant' })
+    const frame = requestAnimationFrame(() => window.scrollTo({ top: offset, behavior: 'instant' }))
+    return () => cancelAnimationFrame(frame)
+  }, [route])
   const [account, setAccount] = useState<AccountUser | null>(null)
   const [challengePrefill, setChallengePrefill] = useState<{ courseId: string; person: ChallengePerson } | null>(null)
   const online = useApiConnection()
@@ -129,9 +161,20 @@ function App() {
   const [catalogRefreshing, setCatalogRefreshing] = useState(false)
   const [catalogError, setCatalogError] = useState('')
   const [progress, setProgress] = useState<LearnerProgress | null>(null)
-  const [screen, setScreen] = useState<Screen>('dashboard')
+  const [defaultScreen, setScreen] = useState<Screen>('dashboard')
+  const learningPage = useMemo(() => resolveLearningPage(route, catalog), [route, catalog])
   useEffect(() => {
-    if (!account?.learner_id || account.is_admin || ['/practice-arena', '/settings', '/admin/invite'].includes(window.location.pathname)) return
+    if (!learningPage) return
+    const canonical = learningUrl(catalog, learningPage)
+    if (canonical === route || window.location.pathname !== route) return
+    window.history.replaceState(window.history.state, '', canonical)
+    setRoute(canonical)
+  }, [catalog, learningPage, route])
+  const screen: Screen = learningRoute
+    ? learningPage?.view === 'topic' ? 'lesson' : learningPage?.view === 'quiz' ? 'quiz' : 'path'
+    : defaultScreen
+  useEffect(() => {
+    if (!account?.learner_id || account.is_admin || isLearningRoute(window.location.pathname) || ['/practice-arena', '/settings', '/admin/invite'].includes(window.location.pathname)) return
     try {
       if (localStorage.getItem(examDraftKey(account.learner_id))) {
         navigate('/practice-arena')
@@ -161,8 +204,6 @@ function App() {
     exploreCoursesScroll.current = false
   }, [screen, route])
   const [pathId, setPathId] = useState('aws-practitioner')
-  const [pathReturnScreen, setPathReturnScreen] = useState<Screen>('dashboard')
-  const [topicId, setTopicId] = useState('cloud-storage')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [provider, setProvider] = useState('All providers')
@@ -181,6 +222,7 @@ function App() {
   useEffect(() => { if (screen !== 'lesson') { setChatOpen(false); setChatPrompt(null) } }, [screen])
   const [notice, setNotice] = useState('')
   const [sectionReward, setSectionReward] = useState<SectionReward | null>(null)
+  useEffect(() => setSectionReward(null), [route])
   const [dashboardData, setDashboardData] = useState<any>(null)
   const [dashboardError, setDashboardError] = useState('')
   const [challengeOpenId, setChallengeOpenId] = useState('')
@@ -192,12 +234,31 @@ function App() {
   const [credentialRecommendations, setCredentialRecommendations] = useState<CertificationRecommendation[]>([])
   const [externalCertifications, setExternalCertifications] = useState<any[]>([])
   const [quizRemoteId, setQuizRemoteId] = useState('')
-  const [quizAttemptId, setQuizAttemptId] = useState('')
+  const [quizQuestions, setQuizQuestions] = useState<Question[]>([])
+  const [quizLoadRoute, setQuizLoadRoute] = useState('')
+  const requestedQuiz = useRef('')
+  const startedReading = useRef('')
+  const lessonPositionWrites = useRef<Promise<unknown>>(Promise.resolve())
+  const [markingRead, setMarkingRead] = useState(false)
   const [quizError, setQuizError] = useState('')
   const [quizPassPercent, setQuizPassPercent] = useState(PASS)
   const [courseExamPathId, setCourseExamPathId] = useState('')
-  const path = catalog.find(p => p.id === pathId) ?? catalog[0]
-  const topic = path?.topics.find(t => t.id === topicId) ?? path?.topics[0]
+  const path = learningRoute ? learningPage?.course : catalog.find(p => p.id === pathId) ?? catalog[0]
+  const quizConcept = learningPage?.view === 'quiz' ? learningPage.concept : undefined
+  const quizSection = quizConcept ? learningPage?.section : undefined
+  const nextQuizSection = quizConcept && quizSection ? quizConcept.sections[quizConcept.sections.indexOf(quizSection) + 1] : undefined
+  const conceptIndex = path?.concepts?.findIndex(item => item.id === learningPage?.concept?.id) ?? -1
+  const followingConcept = conceptIndex >= 0 ? path?.concepts?.[conceptIndex + 1] : undefined
+  const topic = learningPage?.topic ?? (path && quizSection
+    ? path.topics.find(item => item.id === quizSection.topic_ids[0])
+    : path?.topics[0])
+  const readingConcept = path && topic ? conceptForTopic(path, topic.id) : undefined
+  const readingSection = readingConcept?.sections.find(section => topic && section.topic_ids.includes(topic.id))
+  const completesConceptOnRead = !!(path && topic && readingSection && progress &&
+    !topicIsRead(path, topic.id, progress) &&
+    readingSection.topic_ids.every(id => id === topic.id || topicIsRead(path, id, progress)))
+  const learningLocked = !!(progress && learningPage && !learningPageIsUnlocked(learningPage, progress))
+  const quizTopic = topic ? { ...topic, title: quizSection?.title || quizConcept?.title || topic.title, questions: quizQuestions } : undefined
   const isCourseComplete = (course: Certification) => !!progress && pathTopicsComplete(course, progress)
   const issueCertificate = async (certificate: CourseCertificate) => {
     const updatedCertificates = [certificate, ...courseCertificates.filter(item => item.id !== certificate.id && item.pathId !== certificate.pathId)]
@@ -339,59 +400,257 @@ function App() {
     const displayStatus: TopicStatus = status === 'mastered' || progress?.topicStatus[`${pathKey}:${topicKey}`] === 'Mastered' ? 'Mastered' : status === 'needs_review' ? 'Needs review' : 'Learning'
     setProgress(current => current ? { ...current, topicStatus: { ...current.topicStatus, [`${pathKey}:${topicKey}`]: displayStatus } } : current)
     if (!learnerId) return
-    void api.setTopicStatus(learnerId, pathKey, topicKey, status).then(async () => { setProgress(await getLearnerProgress(learnerId)); await loadDashboard(learnerId, keepCourse ? pathKey : undefined) }).catch(reason => setDashboardError(reason instanceof Error ? reason.message : 'Could not update topic progress.'))
+    void api.setTopicStatus(learnerId, pathKey, topicKey, status).then(async () => {
+      const saved = await getLearnerProgress(learnerId)
+      setProgress(current => mergeReadingProgress(saved, current))
+      await loadDashboard(learnerId, keepCourse ? pathKey : undefined)
+    }).catch(reason => setDashboardError(reason instanceof Error ? reason.message : 'Could not update topic progress.'))
   }
   const saveLessonPosition = (targetPathId: string, targetTopicId: string) => {
     if (!learnerId) return
-    void api.updateResume(learnerId, { path_id: targetPathId, topic_id: targetTopicId, activity_type: 'lesson', state: 'in_progress' })
+    setProgress(current => current ? {
+      ...current, lastLessonTopics: { ...current.lastLessonTopics, [targetPathId]: targetTopicId },
+    } : current)
+    lessonPositionWrites.current = lessonPositionWrites.current
+      .then(() => api.updateResume(learnerId, { path_id: targetPathId, topic_id: targetTopicId, activity_type: 'lesson', state: 'in_progress' }))
       .catch(() => {})
   }
-  const openTopic = (id: string) => {
-    if (!path || !progress) return
-    if (!topicIsUnlocked(path, id, progress)) {
-      setNotice('Pass the previous topic quiz to unlock this lesson.')
+  const openStudy = (page: LearningPage, preserveScroll = false) => {
+    if (!progress) return
+    if (!learningPageIsUnlocked(page, progress)) {
+      setNotice('Pass the previous quiz to continue.')
       return
     }
-    setTopicId(id)
     setChatOpen(false)
     setChatPrompt(null)
     setSimpleOpen(false)
+    navigate(learningUrl(catalog, page), preserveScroll)
+  }
+  const openTopic = (id: string) => {
+    const next = path?.topics.find(item => item.id === id)
+    if (path && next) openStudy(topicPage(path, next))
+  }
+  const showCourseRoadmap = () => {
+    if (path) returnTo(learningUrl(catalog, { course: path, view: 'course' }))
+  }
+  const openNextConcept = () => {
+    if (path && followingConcept) openStudy({ course: path, concept: followingConcept, view: 'concept' })
+  }
+  const continueAfterConceptQuiz = () => {
+    if (!result?.passed) return
+    if (path && quizConcept && nextQuizSection) {
+      openStudy({ course: path, concept: quizConcept, section: nextQuizSection, view: 'section' })
+    } else if (followingConcept) openNextConcept()
+    else showCourseRoadmap()
+  }
+  const backToLearningParent = () => {
+    if (!learningPage) return
+    const { course, concept, section, view } = learningPage
+    const trail: string[] = window.history.state?.cloudpathTrail ?? []
+    if (view === 'course') {
+      returnTo([...trail].reverse().find(item => !isLearningRoute(item)) ?? '/')
+      return
+    }
+    if (view === 'quiz' && learningPage.topic) {
+      returnTo(learningUrl(catalog, topicPage(course, learningPage.topic)))
+      return
+    }
+    const parent: LearningPage = (view === 'topic' || view === 'quiz') && concept && section ? { course, concept, section, view: 'section' }
+      : concept && (view === 'section' || view === 'quiz') ? { course, concept, view: 'concept' }
+      : { course, view: 'course' }
+    returnTo(learningUrl(catalog, parent))
+  }
+  useEffect(() => {
+    if (screen !== 'lesson') {
+      startedReading.current = ''
+      return
+    }
+    if (!learningPage?.topic || !path || !progress || !learnerId || learningLocked || startedReading.current === route) return
+    startedReading.current = route
+    const item = learningPage.topic
+    if (topicStatus(progress, path.id, item.id) === 'Mastered' || earnedCertificate(courseCertificates, path.id)) return
+    saveLessonPosition(path.id, item.id)
+    if (topicStatus(progress, path.id, item.id) === 'Not started') persistTopicStatus(path.id, item.id, 'learning')
+  }, [screen, route, path, progress, learnerId, learningPage, learningLocked, courseCertificates])
+  const finishReading = async (next?: LearningPage) => {
+    if (!path || !topic || !progress || markingRead) return
+    if (!topicIsRead(path, topic.id, progress)) {
+      setMarkingRead(true)
+      try {
+        await api.markTopicRead(learnerId, path.id, topic.id)
+        const key = `${path.id}:${topic.id}`
+        setProgress(current => current ? { ...current, readTopics: [...new Set([...(current.readTopics ?? []), key])] } : current)
+      } catch (reason) {
+        setNotice(reason instanceof Error ? reason.message : 'Could not save your reading progress.')
+        return
+      } finally {
+        setMarkingRead(false)
+      }
+    }
+    if (window.location.pathname !== route) return
+    if (completesConceptOnRead && readingConcept && readingSection) {
+      openStudy({ course: path, concept: readingConcept, section: readingSection, view: 'quiz' })
+    } else if (next) openStudy(next)
+    else if (readingSection) backToLearningParent()
+    else setNotice('Topic marked as read')
+  }
+  const quizRequest = useRef(0)
+  const loadQuiz = async (targetPath: Certification, targetTopic: Topic, concept?: CourseConcept) => {
+    const request = ++quizRequest.current
+    const current = () => request === quizRequest.current && window.location.pathname === route
+    setQuizLoadRoute(route)
+    setQuizQuestions([])
+    setQIndex(0)
+    setSelected(null)
+    setAnswers([])
     setResult(null)
-    setScreen('lesson')
-    window.scrollTo({ top: 0, behavior: 'instant' })
-
-    const status = topicStatus(progress, path.id, id)
-    // Reading a completed topic must leave the learner's current place intact.
-    if (status === 'Mastered' || earnedCertificate(courseCertificates, path.id)) return
-    saveLessonPosition(path.id, id)
-    if (status === 'Not started') persistTopicStatus(path.id, id, 'learning')
-  }
-  const loadTopicQuiz = async (targetPath: Certification, targetTopic: Topic, requestedQuizId?: string, resumeIndex = 0, savedAnswers: ApiRecord[] = [], attemptId = '') => {
-    if (!progress || !topicIsUnlocked(targetPath, targetTopic.id, progress)) { setNotice('Pass the previous topic quiz to unlock this stop.'); setScreen('path'); return }
-    setPathId(targetPath.id); setTopicId(targetTopic.id); setQIndex(0); setSelected(null); setAnswers([]); setResult(null); setQuizError(''); setQuizRemoteId(''); setQuizAttemptId(attemptId); setQuizPassPercent(PASS); setScreen('quiz')
+    setQuizError('')
+    setQuizRemoteId('')
+    setQuizPassPercent(PASS)
     try {
-      const published = requestedQuizId ? [{ id: requestedQuizId }] : recordList(await api.quizzes({ topic_id: targetTopic.id }))
-      if (!published.length) { setQuizError('No published quiz is available for this topic yet.'); return }
-      const selectedQuizId = String(published[0].id ?? published[0].quiz_id)
-      const detail = await api.quiz(selectedQuizId)
-      const questions = recordList(detail.questions)
-      if (!questions.length) { setQuizError('This quiz has no published questions yet.'); return }
-      setQuizPassPercent(Number(detail.pass_percent ?? published[0].pass_percent ?? PASS))
-      const normalized: Question[] = questions.map((question: any) => { const options = recordList(question.options); return { id: String(question.id ?? question.question_id), kind: question.kind === 'scenario' ? 'Scenario' : 'Multiple choice', prompt: question.prompt ?? question.question_text ?? question.text ?? '', concept: question.concept ?? '', options: options.map((option: any) => typeof option === 'string' ? option : option.option_text ?? option.text ?? option.label ?? option.content ?? ''), optionIds: options.map((option: any) => String(typeof option === 'string' ? '' : option.id ?? option.option_id ?? '')), answer: -1, explanation: '' } })
-      setQuizRemoteId(String(detail.id ?? detail.quiz_id ?? selectedQuizId))
-      setQIndex(Math.min(Math.max(0, Number(resumeIndex) || 0), normalized.length - 1))
-      const restoredAnswers = savedAnswers.flatMap((saved: any) => {
-        const question = normalized.find(item => item.id === String(saved.question_id ?? ''))
-        const choice = question?.optionIds?.findIndex(id => id === String(saved.selected_option_id ?? saved.option_id ?? '')) ?? -1
-        return question && choice >= 0 ? [{ question, choice, correct: false, explanation: null, choiceFeedback: [] }] : []
+      let detail: ApiRecord
+      if (concept && quizSection) {
+        detail = await api.conceptQuiz(learnerId, targetPath.id, concept.id, quizSection.title)
+      } else {
+        const [published] = recordList(await api.quizzes({ topic_id: targetTopic.id }))
+        if (!published) throw new Error('No published quiz is available for this topic yet.')
+        detail = await api.quiz(String(published.id ?? published.quiz_id))
+      }
+      if (!current()) return
+      const normalized: Question[] = recordList(detail.questions).map(question => {
+        const options = recordList(question.options)
+        return {
+          id: String(question.id ?? question.question_id),
+          kind: question.kind === 'scenario' ? 'Scenario' : 'Multiple choice',
+          prompt: question.prompt ?? question.question_text ?? question.text ?? '',
+          concept: question.concept ?? '',
+          options: options.map(option => typeof option === 'string' ? option : option.option_text ?? option.text ?? option.label ?? option.content ?? ''),
+          optionIds: options.map(option => typeof option === 'string' ? '' : String(option.id ?? option.option_id ?? '')),
+          answer: -1,
+          explanation: '',
+        }
       })
-      setAnswers(restoredAnswers)
-      setCatalog(current => current.map(course => course.id !== targetPath.id ? course : { ...course, topics: course.topics.map(item => item.id !== targetTopic.id ? item : { ...item, questions: normalized }) }))
-    } catch (reason) { setQuizError(reason instanceof Error ? reason.message : 'Could not load this quiz.') }
+      if (!normalized.length) throw new Error('This quiz has no published questions yet.')
+      setQuizPassPercent(Number(detail.pass_percent ?? PASS))
+      setQuizRemoteId(String(detail.id ?? detail.quiz_id))
+      setQuizQuestions(normalized)
+    } catch (reason) {
+      if (current()) setQuizError(reason instanceof Error ? reason.message : 'Could not load this quiz.')
+    }
   }
-  const startQuiz = () => { if (path && topic) void loadTopicQuiz(path, topic) }
-  const submitAnswer = () => { if (quizSubmittingRef.current || selected === null || !topic) return; const question = topic.questions[qIndex]; const next = answers.length === topic.questions.length ? answers : [...answers, { question, choice: selected, correct: false, explanation: null, choiceFeedback: [] }]; setAnswers(next); if (qIndex < topic.questions.length - 1) { setQIndex(qIndex + 1); setSelected(null); return } quizSubmittingRef.current = true; setQuizError(""); setQuizSubmitting(true); void api.submitQuiz(quizRemoteId, learnerId, { path_id: path.id, ...(quizAttemptId ? { attempt_id: quizAttemptId } : {}), answers: next.map(a => ({ question_id: a.question.id, option_id: a.question.optionIds?.[a.choice] })) }).then(response => { coinsChanged(); const awardedCoins = earnedSectionReward(response.passed, response.xp_awarded); const rawLevelReward = response.level_reward; const levelReward = rawLevelReward && typeof rawLevelReward === 'object' ? rawLevelReward as unknown as LevelVoucherReward : null; if (awardedCoins) { const topicIndex = path.topics.findIndex(item => item.id === topic.id); setNotice(''); setSectionReward({ pathId: path.id, topicTitle: topic.title, xp: awardedCoins, levelReward, nextTopicId: path.topics[topicIndex + 1]?.id ?? null, courseComplete: Boolean(response.certificate) || path.topics.every(item => item.id === topic.id || progress && topicStatus(progress, path.id, item.id) === 'Mastered') }); } if (response.certificate) { const certificate = certificateFromFinalExam(response.certificate, learnerId); setCourseCertificates(current => [certificate, ...current.filter(item => item.pathId !== certificate.pathId)]); if (!awardedCoins) setNotice('Course completed. Your certificate is saved in Profile.'); } const passed = Boolean(response.passed); const score = Number(response.score ?? 0); const total = Number(response.total_questions ?? response.total ?? next.length); const passPercent = Number(response.pass_percent ?? quizPassPercent); const review = recordList(response.answer_review ?? response.answers); setAnswers(next.map((a, index) => { const item = review.find((entry: any) => String(entry.question_id ?? entry.id) === a.question.id) ?? review[index] ?? {}; const correctId = item.correct_option_id ?? item.correct_option?.id; const correctIndex = a.question.optionIds?.findIndex(id => id === String(correctId)) ?? -1; const explanation = typeof item.explanation === 'string' ? item.explanation : null; const choiceFeedback = Array.isArray(item.choice_feedback) ? item.choice_feedback.map((entry: any) => ({ option_id: String(entry.option_id ?? ''), explanation: String(entry.explanation ?? '') })) : []; return { ...a, correct: Boolean(item.correct ?? item.is_correct), explanation, choiceFeedback, question: { ...a.question, answer: correctIndex, explanation: explanation ?? '' } } })); const concepts = review.filter((item: any) => item.correct === false || item.is_correct === false).map((item: any) => item.concept ?? 'Review this answer'); setResult({ score, total, passed, passPercent, concepts, attemptId: String(response.attempt_id ?? ''), reviewAvailable: response.review_available === true, summaryAvailable: response.summary_available !== false }); setScreen('quiz'); if (response.summary_available !== false) persistTopicStatus(path.id, topic.id, passed ? 'mastered' : 'needs_review', true); else void getLearnerProgress(learnerId, Promise.resolve(catalog)).then(setProgress).catch(() => {}) }).catch(reason => setQuizError(reason instanceof Error ? reason.message : 'Could not submit your quiz.')).finally(() => { quizSubmittingRef.current = false; setQuizSubmitting(false) }) }
-  const choosePath = (id: string) => { setPathReturnScreen(screen === 'profile' ? 'profile' : 'dashboard'); if (earnedCertificate(courseCertificates, id)) { setPathId(id); setScreen('path'); return } setPathId(id); setProgress(current => current ? { ...current, activePathId: id } : current); if (learnerId) void api.setActivePath(learnerId, id).then(async () => { setProgress(await getLearnerProgress(learnerId)); await loadDashboard(learnerId, id) }).catch(reason => setDashboardError(reason instanceof Error ? reason.message : 'Could not update your active path.')); setScreen('path') }
+  useEffect(() => {
+    if (screen !== 'quiz') {
+      requestedQuiz.current = ''
+      return
+    }
+    if (!path || !topic || !learnerId || !progress || learningLocked || requestedQuiz.current === route) return
+    requestedQuiz.current = route
+    void loadQuiz(path, topic, quizConcept)
+  }, [screen, route, path, topic, learnerId, progress, learningLocked, quizConcept, quizSection])
+  const startQuiz = () => { if (path && topic) openStudy({ ...topicPage(path, topic), view: 'quiz' }) }
+  const submitAnswer = async () => {
+    if (quizSubmittingRef.current || selected === null || !path || !quizTopic || !quizQuestions.length) return
+    const question = quizQuestions[qIndex]
+    const next = answers.length === quizQuestions.length ? answers : [
+      ...answers, { question, choice: selected, correct: false, explanation: null, choiceFeedback: [] },
+    ]
+    setAnswers(next)
+    if (qIndex < quizQuestions.length - 1) {
+      setQIndex(qIndex + 1)
+      setSelected(null)
+      return
+    }
+    quizSubmittingRef.current = true
+    setQuizError('')
+    setQuizSubmitting(true)
+    try {
+      const response = await api.submitQuiz(quizRemoteId, learnerId, {
+        path_id: path.id,
+        ...(quizConcept && quizSection ? { concept_id: quizConcept.id, section_title: quizSection.title } : {}),
+        answers: next.map(a => ({ question_id: a.question.id, option_id: a.question.optionIds?.[a.choice] })),
+      })
+      coinsChanged()
+      const mastered = new Set<string>(response.mastered_topic_ids ?? [])
+      const awardedCoins = earnedSectionReward(response.passed, response.xp_awarded)
+      const rawLevelReward = response.level_reward
+      const levelReward = rawLevelReward && typeof rawLevelReward === 'object' ? rawLevelReward as unknown as LevelVoucherReward : null
+      if (awardedCoins && window.location.pathname === route) {
+        const topicIndex = path.topics.findIndex(item => item.id === quizTopic.id)
+        setNotice('')
+        setSectionReward({
+          pathId: path.id,
+          topicTitle: quizTopic.title,
+          xp: awardedCoins,
+          levelReward,
+          nextTopicId: quizConcept ? null : path.topics[topicIndex + 1]?.id ?? null,
+          courseComplete: Boolean(response.certificate) || path.topics
+            .filter(item => item.required !== false)
+            .every(item => mastered.has(item.id) || progress && topicStatus(progress, path.id, item.id) === 'Mastered'),
+        })
+      }
+      if (response.certificate) {
+        const certificate = certificateFromFinalExam(response.certificate, learnerId)
+        setCourseCertificates(current => [certificate, ...current.filter(item => item.pathId !== certificate.pathId)])
+        if (!awardedCoins) setNotice('Course completed. Your certificate is saved in Profile.')
+      }
+      const review = recordList(response.answer_review ?? response.answers)
+      setAnswers(next.map((a, index) => {
+        const item = review.find(entry => String(entry.question_id ?? entry.id) === a.question.id) ?? review[index] ?? {}
+        const correctId = item.correct_option_id ?? item.correct_option?.id
+        const correctIndex = a.question.optionIds?.findIndex(id => id === String(correctId)) ?? -1
+        const explanation = typeof item.explanation === 'string' ? item.explanation : null
+        const choiceFeedback = Array.isArray(item.choice_feedback) ? item.choice_feedback.map((entry: any) => ({
+          option_id: String(entry.option_id ?? ''), explanation: entry.explanation ?? null,
+        })) : []
+        return { ...a, correct: Boolean(item.correct ?? item.is_correct), explanation, choiceFeedback,
+          question: { ...a.question, answer: correctIndex, explanation: explanation ?? '' } }
+      }))
+      setResult({
+        score: Number(response.score ?? 0), total: Number(response.total ?? next.length),
+        passed: Boolean(response.passed), passPercent: Number(response.pass_percent ?? quizPassPercent),
+        concepts: review.filter(item => item.correct === false || item.is_correct === false).map(item => item.concept ?? 'Review this answer'),
+        attemptId: String(response.attempt_id ?? ''), reviewAvailable: response.review_available === true,
+        summaryAvailable: response.summary_available !== false,
+      })
+      if (quizSection) {
+        setProgress(current => {
+          if (!current) return current
+          const statuses = { ...current.topicStatus }
+          for (const id of quizSection.topic_ids) {
+            const key = `${path.id}:${id}`
+            if (mastered.has(id)) statuses[key] = 'Mastered'
+            else if (statuses[key] !== 'Mastered') statuses[key] = 'Needs review'
+          }
+          return { ...current, topicStatus: statuses }
+        })
+        void loadDashboard(learnerId, path.id)
+      } else if (response.summary_available !== false) {
+        persistTopicStatus(path.id, quizTopic.id, response.passed ? 'mastered' : 'needs_review', true)
+      } else {
+        void getLearnerProgress(learnerId, Promise.resolve(catalog)).then(setProgress).catch(() => {})
+      }
+    } catch (reason) {
+      setQuizError(reason instanceof Error ? reason.message : 'Could not submit your quiz.')
+    } finally {
+      quizSubmittingRef.current = false
+      setQuizSubmitting(false)
+    }
+  }
+  const choosePath = (id: string, resume = false) => {
+    const course = catalog.find(item => item.id === id)
+    if (!course) return
+    setPathId(id)
+    const certified = earnedCertificate(courseCertificates, id)
+    const continuation = resume && progress && !certified ? studyContinuation(course, progress) : undefined
+    openStudy(continuation?.page ?? { course, view: 'course' })
+    if (certified) return
+    setProgress(current => current ? { ...current, activePathId: id } : current)
+    if (learnerId) void api.setActivePath(learnerId, id).then(async () => {
+      const saved = await getLearnerProgress(learnerId)
+      setProgress(current => mergeReadingProgress(saved, current))
+      await loadDashboard(learnerId, id)
+    }).catch(reason => setDashboardError(reason instanceof Error ? reason.message : 'Could not update your active path.'))
+  }
   useEffect(() => {
     const requestedCourseId = pendingPublicCoursePath.current
     if (!requestedCourseId || !account || loading) return
@@ -425,10 +684,23 @@ function App() {
   })
   const topicState = path && topic && progress ? topicStatus(progress, path.id, topic.id) : 'Not started'
   const topicIndex = path && topic ? path.topics.findIndex(item => item.id === topic.id) : -1
-  const previousCompletedTopic = path && progress && topicIndex > 0
-    ? path.topics.slice(0, topicIndex).reverse().find(item => topicStatus(progress, path.id, item.id) === 'Mastered')
-    : undefined
   const nextTopic = path && topicIndex >= 0 ? path.topics[topicIndex + 1] : undefined
+  const readingTopicIndex = readingSection && topic ? readingSection.topic_ids.indexOf(topic.id) : -1
+  const previousTopicId = readingTopicIndex > 0 ? readingSection?.topic_ids[readingTopicIndex - 1] : undefined
+  const nextConceptReading = (() => {
+    if (!path || !topic || !progress || !readingConcept || !readingSection) return undefined
+    if (completesConceptOnRead) {
+      const page: LearningPage = { course: path, concept: readingConcept, section: readingSection, view: 'quiz' }
+      return { page, label: 'Finish and take quiz' }
+    }
+    const ids = readingSection.topic_ids
+    const next = path.topics.find(item => item.id === ids[readingTopicIndex + 1])
+    if (next) return { page: topicPage(path, next), label: 'Next topic' }
+    const ready = ids.every(id => id === topic.id || topicIsRead(path, id, progress))
+    if (!ready) return undefined
+    const page: LearningPage = { course: path, concept: readingConcept, section: readingSection, view: 'quiz' }
+    return { page, label: 'Take quiz' }
+  })()
   const nav = (s: Screen) => {
     if (examLocation.current) return
     if (s === 'catalog') {
@@ -451,7 +723,7 @@ function App() {
   }
 
   const openLearnerProfile = (key: string, isMe = false) => { if (isMe) { nav('profile'); return }; setChatOpen(false); setScreen('learner-profile'); navigate(`/learners/${encodeURIComponent(key)}`) }
-  const continueWithAccount = (user: AccountUser) => { setSignedOutView('auto'); setScreen('dashboard'); try { localStorage.removeItem('cloudpath-pending-logout') } catch { /* The server session still identifies the signed-in account. */ } setAccount(user); setError(''); if (user.is_admin) { navigate('/admin'); setLoading(false) } else { const routedScreen = screenForPath(route); const target = routedScreen || learnerProfileRoute || ['/subscribe', '/test-history'].includes(route) ? route : '/'; navigate(target); if (routedScreen) setScreen(routedScreen); if (learnerProfileRoute) setScreen('learner-profile'); void reload(user) } }
+  const continueWithAccount = (user: AccountUser) => { setSignedOutView('auto'); setScreen('dashboard'); try { localStorage.removeItem('cloudpath-pending-logout') } catch { /* The server session still identifies the signed-in account. */ } setAccount(user); setError(''); if (user.is_admin) { navigate('/admin'); setLoading(false) } else { const routedScreen = screenForPath(route); const target = learningRoute || routedScreen || learnerProfileRoute || ['/subscribe', '/test-history'].includes(route) ? route : '/'; navigate(target); if (routedScreen) setScreen(routedScreen); if (learnerProfileRoute) setScreen('learner-profile'); void reload(user) } }
   const refreshDeviceLessons = async () => {
     if (!offlineLearnerId) return
     const rows = await listOfflineLessons(offlineLearnerId)
@@ -489,7 +761,7 @@ function App() {
   if (!account) {
     const publicSection = route === '/' ? 'home' : route === '/leaderboard' ? 'leaderboard' : route === '/certifications' ? 'certifications' : /^\/discussions(?:\/[^/]+)?\/?$/.test(route) || route === '/discuss' ? 'discuss' : 'learn'
     const authMode = new URLSearchParams(window.location.search).get('auth_mode')
-    const initialAuth = route === '/register' || authMode === 'signup' ? 'signup' : ['/login', '/subscribe', '/test-history'].includes(route) ? 'signin' : null
+    const initialAuth = route === '/register' || authMode === 'signup' ? 'signup' : learningRoute || ['/login', '/subscribe', '/test-history'].includes(route) ? 'signin' : null
     return <PublicLanding section={publicSection} questionId={discussionRoute?.[1] ?? ''} onNavigate={id => { navigate(id ? `/discussions/${encodeURIComponent(id)}` : '/discussions'); window.scrollTo({ top: 0 }) }} onOpenLearn={() => navigate('/learn')} onCoursePath={courseId => { pendingPublicCoursePath.current = courseId; try { sessionStorage.setItem('cloudpath-pending-course-path', courseId) } catch { /* In-memory return navigation remains available. */ } }} initialAuth={initialAuth} onCloseAuth={() => { pendingPublicCoursePath.current = ''; try { sessionStorage.removeItem('cloudpath-pending-course-path') } catch { /* The in-memory request is also cleared. */ } if (route === '/login' || route === '/register') navigate('/') }} onContinue={continueWithAccount} CertificationPathsView={CertificationPaths}/>
   }
   if (route === '/subscribe') return <PremiumSubscription onBack={() => { navigate('/'); setScreen('dashboard') }} returnToReview={premiumReturnLink()} onSubscriptionChanged={refreshSubscriptionAccess}/>
@@ -508,17 +780,55 @@ function App() {
   const isReadingScreen = screen === 'lesson' || screen === 'quiz' && !finishingCourse
   return <AdventureProvider key={account.id} online={online} streak={dashboardData?.weekly_streak?.current_streak_days ?? 0}>
     <CartoonProvider learnerId={account.learner_id} premiumActive={premiumAccess} generationsRemaining={aiUsage?.avatar_generations_remaining} aiEnabled={avatarAiEnabled} aiBlockMessage={avatarAiMessage} onAiUsageChanged={() => { void refreshAiUsage(account.learner_id) }}>
-    <AdventureShell screen={screen} examFocused={examFocused} premiumAccess={premiumAccess} weeklyStreak={dashboardData?.weekly_streak ?? null} streakError={dashboardError} onRefreshStreak={() => loadDashboard(account.learner_id, pathId)} reading={isReadingScreen || screen === 'offline' && !!offlineReadingTopic} name={displayName} catalog={catalog} pathId={pathId} onNavigate={nav} onLogout={() => void signOut()} online={online}
+    <AdventureShell screen={screen} examFocused={examFocused} premiumAccess={premiumAccess} weeklyStreak={dashboardData?.weekly_streak ?? null} streakError={dashboardError} onRefreshStreak={() => loadDashboard(account.learner_id, pathId)} reading={isReadingScreen || screen === 'offline' && !!offlineReadingTopic} name={displayName} catalog={catalog} pathId={path?.id ?? pathId} onNavigate={nav} onLogout={() => void signOut()} online={online}
       notifications={<ChallengeNotifications key={account.learner_id} learnerId={account.learner_id} online={online} onProfile={openLearnerProfile} onOpen={(id, activeDuel) => { nav(activeDuel ? 'active-users' : 'challenges'); setChallengeOpenId(id) }}/> }>
-        {screen === 'dashboard' && path && progress && <>{hasMyCourses && <AdventureDashboard path={path} catalog={catalog} onPath={choosePath} progress={progress} certificates={courseCertificates} error={dashboardError} onNavigate={nav} recommendations={credentialRecommendations}/>}<section id="learn-explore-catalog" className={`catalog-screen learn-explore-catalog${!hasMyCourses ? ' is-first-section' : credentialRecommendations.length ? ' has-recommendations' : ''}`}><Catalog certificates={courseCertificates} items={filtered} providers={[...new Set(catalog.map(item => item.provider))].sort()} provider={provider} level={level} search={search} setProvider={setProvider} setLevel={setLevel} setSearch={setSearch} onPath={choosePath} progress={progress} refreshing={catalogRefreshing} error={catalogError} onRefresh={() => void refreshCatalog()}/></section></>}
+        {screen === 'dashboard' && path && progress && <>{hasMyCourses && <AdventureDashboard path={path} catalog={catalog} onPath={choosePath} onResume={id => choosePath(id, true)} progress={progress} certificates={courseCertificates} error={dashboardError} onNavigate={nav} recommendations={credentialRecommendations}/>}<section id="learn-explore-catalog" className={`catalog-screen learn-explore-catalog${!hasMyCourses ? ' is-first-section' : credentialRecommendations.length ? ' has-recommendations' : ''}`}><Catalog certificates={courseCertificates} items={filtered} providers={[...new Set(catalog.map(item => item.provider))].sort()} provider={provider} level={level} search={search} setProvider={setProvider} setLevel={setLevel} setSearch={setSearch} onPath={choosePath} progress={progress} refreshing={catalogRefreshing} error={catalogError} onRefresh={() => void refreshCatalog()}/></section></>}
         {screen === 'dashboard' && !path && <section id="learn-explore-catalog" className="catalog-screen empty-learning-home"><PageIntro compact eyebrow="YOUR LEARNING SPACE" title={catalogRefreshing ? 'Loading courses…' : catalogError ? 'Could not load courses' : 'No courses available right now'} description={catalogError || (catalogRefreshing ? undefined : 'New courses will appear here when they are published.')} icon={BookOpen}><button type="button" className="button subtle-button catalog-refresh-button" onClick={() => void refreshCatalog()} disabled={catalogRefreshing}><RefreshCw size={14}/>{catalogRefreshing ? 'Refreshing…' : 'Refresh courses'}</button></PageIntro><div className="empty-state"><BookOpen size={28}/><h3>{catalogRefreshing ? 'Checking for courses…' : catalogError ? 'Try refreshing the course list' : 'Your course list is empty'}</h3><div className="empty-learning-actions"><button className="button primary" onClick={() => nav('certification-paths')}>Browse certification paths <ArrowRight size={15}/></button><button className="button subtle-button" onClick={() => nav('discussions')}>Answer community questions <ArrowRight size={15}/></button><button className="text-link" onClick={() => nav('profile')}>View your profile</button></div></div></section>}
         {screen === 'certification-paths' && <CertificationPaths certifications={externalCertifications} courses={catalog} onCoursePath={choosePath}/>}
-        {screen === 'path' && path && progress && <PathView path={path} progress={progress} courseComplete={isCourseComplete(path)} hasCertificate={!!earnedCertificate(courseCertificates, path.id)} onViewCertificate={() => nav('profile')} onTopic={openTopic} onBack={() => nav(pathReturnScreen)} />}{screen === 'path' && path && progress && isCourseComplete(path) && !earnedCertificate(courseCertificates, path.id) && <CourseCompletionScreen key={path.id} learnerId={learnerId} path={path} onIssued={certificate => setCourseCertificates(current => [certificate, ...current.filter(item => item.pathId !== certificate.pathId)])} onView={() => nav('profile')} onRead={() => nav('path')}/>}
-        {screen === 'lesson' && path && topic && progress && <Lesson path={path} topic={topic} online={online} status={topicState} offlineSaved={offlineLessonIds.includes(topic.id)} offlineSaving={offlineSavingId === topic.id} offlineUpdatedAt={offlineLessonRows.find(row => row.topicId === topic.id)?.updatedAt ?? null} offlineError={offlineSaveError} onSaveOffline={async () => { setOfflineSavingId(topic.id); setOfflineSaveError(''); try { const savedLesson = await saveOfflineLesson(learnerId, path, topic); setOfflineLessonRows(rows => [savedLesson, ...rows.filter(row => row.topicId !== topic.id)]); setOfflineLessonIds(ids => ids.includes(topic.id) ? ids : [...ids, topic.id]); setOfflineLessonCount(count => offlineLessonIds.includes(topic.id) ? count : count + 1); setNotice('Lesson saved on this device for offline access') } catch (reason) { setOfflineSaveError(reason instanceof Error ? reason.message : 'Could not save this lesson offline.') } finally { setOfflineSavingId('') } }} aiEnabled={aiEnabled} aiBlockMessage={aiBlockMessage} readingUpgrade={readingUpgrade} readingTokensRemaining={aiUsage?.included_tokens_remaining} setSimpleOpen={setSimpleOpen} chatOpen={chatOpen} chatWidth={chatWidth} setChatWidth={setChatWidth} onAiUsageChanged={() => { void refreshAiUsage(learnerId) }} onExplainSimply={() => { if (!aiEnabled) return; setChatPrompt(current => ({ id: (current?.id ?? 0) + 1, topicId: topic.id, prompt: `Please explain “${topic.title}” in simple English. Use short sentences, avoid jargon, and include one everyday analogy and example. Keep the explanation encouraging and easy for a beginner to understand.` })); setChatOpen(true) }} onRealWorldExample={() => { if (!aiEnabled) return; setChatPrompt(current => ({ id: (current?.id ?? 0) + 1, topicId: topic.id, prompt: `Explain “${topic.title}” with one clear real-world example. Start with a short plain-English definition, then describe a familiar situation and connect each part of it to the cloud concept. Avoid jargon and keep it beginner-friendly.` })); setChatOpen(true) }} initialPrompt={chatPrompt?.topicId === topic.id ? chatPrompt : null} onChatClose={() => setChatOpen(false)} onBack={() => nav('path')} onQuiz={startQuiz} previousTopic={previousCompletedTopic ? { title: previousCompletedTopic.title, onReview: () => openTopic(previousCompletedTopic.id) } : undefined} onNext={nextTopic ? () => openTopic(nextTopic.id) : undefined} />}
-        {screen === 'quiz' && path && topic && (quizError ? <div className="empty-state" role="alert"><ListChecks size={26}/><h3>{answers.length === topic.questions.length ? "Quiz submission failed" : "Quiz unavailable"}</h3><p>{quizError}</p>{answers.length === topic.questions.length && <button className="button primary" disabled={quizSubmitting} onClick={submitAnswer}>Retry submitting answers</button>}<button className="button subtle-button" onClick={() => nav('lesson')}>Return to lesson</button></div> : topic.questions.length ? <AdventureQuiz topic={topic} premiumActive={premiumAccess} onAiUsageChanged={() => { void refreshAiUsage(account.learner_id) }} passMark={quizPassPercent} qIndex={qIndex} selected={selected} setSelected={setSelected} result={result} review={answers} busy={quizSubmitting} onBack={() => nav('lesson')} onSubmit={submitAnswer} onRetry={startQuiz} onNext={() => { const i = path.topics.findIndex(t => t.id === topic.id); const next = path.topics[i + 1]; if (!next) { setScreen('path'); return } openTopic(next.id) }} /> : <div className="loading"><span>Loading published quiz…</span><div className="loading-bar"/></div>)}
+        {learningRoute && (!learningPage || learningLocked) && <div className="empty-state" role="status">
+          <Map size={26}/><h3>{learningLocked ? 'This stop is locked' : 'Learning page unavailable'}</h3>
+          <p>{learningLocked ? 'Complete the previous quiz to open this stop.' : 'This course or topic could not be found.'}</p>
+          <button className="button primary" onClick={learningPage ? showCourseRoadmap : () => nav('dashboard')}>{learningPage ? 'Back to course' : 'All learning tracks'}</button>
+        </div>}
+        {screen === 'path' && learningPage && path && progress && !learningLocked && (learningPage.view === 'course'
+          ? <PathView path={path} progress={progress} courseComplete={isCourseComplete(path)}
+              hasCertificate={!!earnedCertificate(courseCertificates, path.id)} onViewCertificate={() => nav('profile')}
+              onTopic={openTopic} onOpen={openStudy} onBack={backToLearningParent} />
+          : learningPage.concept && <ConceptStudy key={learningPage.concept.id} course={path} concept={learningPage.concept} selectedSection={learningPage.section}
+                progress={progress} hasCertificate={!!earnedCertificate(courseCertificates, path.id)} onBack={showCourseRoadmap}
+                onNextConcept={followingConcept && conceptIsMastered(path, learningPage.concept, progress) &&
+                  conceptIsUnlocked(path, followingConcept, progress) ? openNextConcept : undefined}
+                onSelect={section => openStudy({ course: path, concept: learningPage.concept, section, view: 'section' }, true)}
+                onTopic={item => openStudy(topicPage(path, item))} />)}
+        {learningPage?.view === 'course' && path && progress && isCourseComplete(path) && !earnedCertificate(courseCertificates, path.id) && <CourseCompletionScreen key={path.id} learnerId={learnerId} path={path} onIssued={certificate => setCourseCertificates(current => [certificate, ...current.filter(item => item.pathId !== certificate.pathId)])} onView={() => nav('profile')} onRead={showCourseRoadmap}/>}
+        {screen === 'lesson' && !learningLocked && path && topic && progress && <Lesson key={`${path.id}:${topic.id}`} path={path} topic={topic} online={online} status={topicState} offlineSaved={offlineLessonIds.includes(topic.id)} offlineSaving={offlineSavingId === topic.id} offlineUpdatedAt={offlineLessonRows.find(row => row.topicId === topic.id)?.updatedAt ?? null} offlineError={offlineSaveError} onSaveOffline={async () => { setOfflineSavingId(topic.id); setOfflineSaveError(''); try { const savedLesson = await saveOfflineLesson(learnerId, path, topic); setOfflineLessonRows(rows => [savedLesson, ...rows.filter(row => row.topicId !== topic.id)]); setOfflineLessonIds(ids => ids.includes(topic.id) ? ids : [...ids, topic.id]); setOfflineLessonCount(count => offlineLessonIds.includes(topic.id) ? count : count + 1); setNotice('Lesson saved on this device for offline access') } catch (reason) { setOfflineSaveError(reason instanceof Error ? reason.message : 'Could not save this lesson offline.') } finally { setOfflineSavingId('') } }} aiEnabled={aiEnabled} aiBlockMessage={aiBlockMessage} readingUpgrade={readingUpgrade} readingTokensRemaining={aiUsage?.included_tokens_remaining} setSimpleOpen={setSimpleOpen} chatOpen={chatOpen} chatWidth={chatWidth} setChatWidth={setChatWidth} onAiUsageChanged={() => { void refreshAiUsage(learnerId) }} onExplainSimply={() => { if (!aiEnabled) return; setChatPrompt(current => ({ id: (current?.id ?? 0) + 1, topicId: topic.id, prompt: `Please explain “${topic.title}” in simple English. Use short sentences, avoid jargon, and include one everyday analogy and example. Keep the explanation encouraging and easy for a beginner to understand.` })); setChatOpen(true) }} onRealWorldExample={() => { if (!aiEnabled) return; setChatPrompt(current => ({ id: (current?.id ?? 0) + 1, topicId: topic.id, prompt: `Explain “${topic.title}” with one clear real-world example. Start with a short plain-English definition, then describe a familiar situation and connect each part of it to the cloud concept. Avoid jargon and keep it beginner-friendly.` })); setChatOpen(true) }} initialPrompt={chatPrompt?.topicId === topic.id ? chatPrompt : null} onChatClose={() => setChatOpen(false)} onBack={backToLearningParent} onQuiz={startQuiz} reading={{ read: topicIsRead(path, topic.id, progress), busy: markingRead, onRead: () => void finishReading() }} conceptReading={readingConcept ? { title: readingSection?.title || readingConcept.title, topicIds: readingSection?.topic_ids ?? conceptTopicIds(readingConcept), onPrevious: previousTopicId ? () => openTopic(previousTopicId) : undefined, next: nextConceptReading ? { label: nextConceptReading.label, opensQuiz: nextConceptReading.page.view === "quiz", onClick: () => void finishReading(nextConceptReading.page) } : undefined } : undefined} onNext={nextTopic ? () => openTopic(nextTopic.id) : undefined} />}
+        {screen === 'quiz' && !learningLocked && path && quizTopic && (quizLoadRoute !== route
+          ? <div className="loading"><span>Loading published quiz…</span><div className="loading-bar"/></div>
+          : quizError
+            ? <div className="empty-state" role="alert"><ListChecks size={26}/>
+                <h3>{quizQuestions.length > 0 && answers.length === quizQuestions.length ? 'Quiz submission failed' : 'Quiz unavailable'}</h3>
+                <p>{quizError}</p>
+                {quizQuestions.length > 0 && answers.length === quizQuestions.length && <button className="button primary" disabled={quizSubmitting} onClick={submitAnswer}>Retry submitting answers</button>}
+                <button className="button subtle-button" onClick={backToLearningParent}>{quizConcept ? 'Back to concept' : 'Return to lesson'}</button>
+              </div>
+            : quizQuestions.length
+              ? <AdventureQuiz key={route} topic={quizTopic} unit={quizConcept ? 'concept' : 'topic'} premiumActive={premiumAccess}
+                  continueLabel={quizConcept ? (nextQuizSection || followingConcept ? 'Next concept' : 'Course roadmap') : undefined}
+                  onAiUsageChanged={() => { void refreshAiUsage(account.learner_id) }} passMark={quizPassPercent}
+                  qIndex={qIndex} selected={selected} setSelected={setSelected} result={result} review={answers}
+                  busy={quizSubmitting} onBack={backToLearningParent} onSubmit={submitAnswer}
+                  onRetry={() => { if (topic) void loadQuiz(path, topic, quizConcept) }}
+                  onNext={() => {
+                    if (quizConcept) { continueAfterConceptQuiz(); return }
+                    const i = path.topics.findIndex(t => t.id === quizTopic.id)
+                    const next = path.topics[i + 1]
+                    if (next) openTopic(next.id)
+                    else showCourseRoadmap()
+                  }} />
+              : <div className="loading"><span>Loading published quiz…</span><div className="loading-bar"/></div>)}
         {screen === 'learner-profile' && learnerProfileRoute && <LearnerProfileScreen key={learnerProfileRoute[1]} profileKey={learnerProfileRoute[1]} online={online} onOpen={openLearnerProfile} onOwn={() => nav('profile')} onBack={() => nav('leaderboard')}/>}
         {screen === 'profile' && <Profile aiUsage={aiUsage} identity={<OwnFollowSummary compact premiumAccess={premiumAccess} key={account.learner_id} online={online} onOpen={openLearnerProfile} name={displayName} email={account.email} onNameChanged={name => setAccount(current => current ? { ...current, display_name: name } : current)} onSettings={() => nav('settings')}/>} offlineLessonCount={offlineLessonCount} onOffline={() => nav('offline')} online={online} catalog={catalog} progress={progress ?? EMPTY_LEARNER_PROGRESS} certificates={courseCertificates} externalCertifications={externalCertifications} learnerId={account.learner_id} overall={overall} onCertificationsChanged={async () => setExternalCertifications(recordList(await api.certifications(account.learner_id)))} onPath={choosePath} onExplore={() => nav('catalog')}/>}
-        {screen === 'mock-test' && progress && <PracticeTestSection onExamFocus={handleExamFocus} catalog={catalog} learnerId={account.learner_id} online={online} premiumActive={premiumAccess} onAiUsageChanged={() => { void refreshAiUsage(account.learner_id) }} finalExamPath={catalog.find(item => item.id === courseExamPathId) ?? null} onCertificateIssued={issueCertificate} onViewCertificates={() => nav('profile')} onBackToCourse={pathId => { if (pathId) setPathId(pathId); setCourseExamPathId(''); setScreen('path') }} />}
+        {screen === 'mock-test' && progress && <PracticeTestSection onExamFocus={handleExamFocus} catalog={catalog} learnerId={account.learner_id} online={online} premiumActive={premiumAccess} onAiUsageChanged={() => { void refreshAiUsage(account.learner_id) }} finalExamPath={catalog.find(item => item.id === courseExamPathId) ?? null} onCertificateIssued={issueCertificate} onViewCertificates={() => nav('profile')} onBackToCourse={id => { setCourseExamPathId(''); if (id) choosePath(id); else nav('dashboard') }} />}
         {screen === 'offline' && <OfflineLessons learnerId={learnerId} onReadingChange={setOfflineReadingTopic} onRemoved={() => { void refreshDeviceLessons().catch(() => {}) }}/>}
         {screen === 'settings' && <Settings email={account.email} usesGoogle={account.sign_in_provider === 'google'} onDeleteAccount={deleteAccount}/>}
         {screen === 'leaderboard' && <CoinLeaderboard online={online} onProfile={openLearnerProfile} onChallenge={(courseId, person) => { setChallengePrefill({ courseId, person }); nav('challenges') }}/>}
@@ -530,17 +840,17 @@ function App() {
         </ChallengesSection>}
 
     {!examFocused && <LevelRewardCelebration learnerId={account.learner_id} online={online}/>}
-    {!examFocused && sectionReward && <SectionRewardCelebration reward={sectionReward} onReview={() => { setSectionReward(null); setScreen('quiz') }} onContinue={() => {
-      const reward = sectionReward
-      setSectionReward(null)
-      coinsChanged()
-      if (reward.courseComplete) { setScreen('quiz'); return }
-      setPathId(reward.pathId)
-      const rewardCourse = catalog.find(course => course.id === reward.pathId)
-      if (reward.nextTopicId && (!progress || !rewardCourse || !topicIsUnlocked(rewardCourse, reward.nextTopicId, progress))) { setScreen('path'); setNotice('Pass the previous topic quiz to unlock this stop.'); return }
-      if (reward.nextTopicId) { setTopicId(reward.nextTopicId); setResult(null); setScreen('lesson'); saveLessonPosition(reward.pathId, reward.nextTopicId) }
-      else setScreen('path')
-    }}/>}
+    {!examFocused && screen === 'quiz' && quizLoadRoute === route && sectionReward && <SectionRewardCelebration reward={sectionReward}
+      continueLabel={quizConcept && (nextQuizSection || followingConcept) ? 'Next concept' : undefined}
+      onReview={() => setSectionReward(null)} onContinue={() => {
+        const reward = sectionReward
+        setSectionReward(null)
+        coinsChanged()
+        if (quizConcept) { continueAfterConceptQuiz(); return }
+        if (reward.courseComplete) { showCourseRoadmap(); return }
+        if (reward.nextTopicId) openTopic(reward.nextTopicId)
+        else showCourseRoadmap()
+      }} />}
     {notice && <div className="toast" role="status"><CheckCircle2 size={17}/>{notice}</div>}
     </AdventureShell>{!examFocused && <CartoonStudio/>}</CartoonProvider>
   </AdventureProvider>
@@ -589,39 +899,37 @@ export function Catalog({ certificates, items, providers, provider, level, searc
     {refreshing && !items.length ? <div className="loading"><span>Loading learning paths…</span></div> : items.length ? (
       <section className="catalog-grid">
         {items.map(course => {
-          const done = progress ? course.topics.filter(topic => topicStatus(progress, course.id, topic.id) === 'Mastered').length : 0
-          const completed = !!earnedCertificate(certificates, course.id)
-          const pct = completed ? 100 : course.topics.length ? Math.round(done / course.topics.length * 100) : 0
-          const remainingTopics = course.topics.filter(topic => !progress || topicStatus(progress, course.id, topic.id) !== 'Mastered')
-          const started = !!progress && course.topics.some(topic => topicStatus(progress, course.id, topic.id) !== 'Not started')
+          const { topicsRead, topicCount, complete, percent } = courseProgress(course, progress, !!earnedCertificate(certificates, course.id))
+          const started = !!progress && hasCourseProgress(course, progress)
           const topicDurations = course.topics.map(topic => durationMinutes(topic.duration))
+          const remainingDurations = topicDurations.filter((_, index) => !progress || !topicIsRead(course, course.topics[index].id, progress))
           const totalMinutes = topicDurations.every(value => value !== null)
             ? topicDurations.reduce<number>((sum, value) => sum + (value ?? 0), 0)
             : course.hours > 0 ? course.hours * 60 : null
-          const remainingMinutes = completed || !remainingTopics.length || totalMinutes === null
+          const remainingMinutes = complete || !remainingDurations.length || totalMinutes === null
             ? null
             : topicDurations.every(value => value !== null)
-              ? course.topics.reduce((sum, topic, index) => sum + (progress && topicStatus(progress, course.id, topic.id) === 'Mastered' ? 0 : topicDurations[index] ?? 0), 0)
+              ? remainingDurations.reduce<number>((sum, duration) => sum + (duration ?? 0), 0)
               : started
-                ? totalMinutes * remainingTopics.length / Math.max(1, course.topics.length)
+                ? totalMinutes * remainingDurations.length / Math.max(1, course.topics.length)
                 : totalMinutes
           return <article className="catalog-card" key={course.id}>
             <div className="catalog-card-head">
               <span className={`provider-mark large catalog-course-logo${course.imageUrl ? ' has-image' : ''}`}>
-                {course.imageUrl ? <img src={course.imageUrl} alt={course.imageAlt || `${course.name} logo`} loading="lazy" onError={event => { event.currentTarget.hidden = true }}/> : <ProviderLogo provider={course.provider}/>}
+                <CourseImage src={course.imageUrl} alt={course.imageAlt || `${course.name} logo`} fallback={<ProviderLogo provider={course.provider}/>}/>
               </span>
               <span className="level-pill">{course.level}</span>
             </div>
             <h2>{course.name}</h2>
-            {completed && <span className="course-completed-badge"><CheckCircle2 size={14}/>Completed</span>}
+            {complete && <span className="course-completed-badge"><CheckCircle2 size={14}/>Completed</span>}
             <p>{course.description.replace(/ by studying the included topics\.?$/i, '.')}</p>
             <div className="catalog-card-footer">
               {remainingMinutes !== null && <div className="catalog-study-time"><Clock3 size={14}/><span>{started ? `Estimated time remaining · ${formatDuration(remainingMinutes)}` : `Estimated course time · ${formatDuration(remainingMinutes)}`}</span></div>}
               {started && <>
-                <div className="catalog-progress-label"><span>Course progress</span><b>{done} of {course.topics.length} topics <i>·</i> {pct}%</b></div>
-                <div className="catalog-progress"><ProgressBar value={pct} label={`${course.name} progress`}/></div>
+                <div className="catalog-progress-label"><span>Course progress</span><b>{topicsRead} of {topicCount} topics read</b></div>
+                <div className="catalog-progress"><ProgressBar value={percent} label={`${course.name} progress`}/></div>
               </>}
-              <button className="button card-button" onClick={() => onPath(course.id)}>{completed ? 'Review course' : done ? 'Continue learning' : 'Start learning'} <ArrowRight size={15}/></button>
+              <button className="button card-button" onClick={() => onPath(course.id)}>{complete ? 'Review course' : started ? 'Continue learning' : 'Start learning'} <ArrowRight size={15}/></button>
             </div>
           </article>
         })}
@@ -647,11 +955,21 @@ const normalizeCredential = (value: string) => value.toLowerCase().replace(/[^a-
 const credentialMatchesStep = (credential: RecordedCredential, step: CertificationJourney['steps'][number]) => {
   if (credential.credential_id && step.credential_id && String(credential.credential_id) === String(step.credential_id)) return true
   const recordedCode = normalizeCredential(credential.exam_code ?? '')
-  const stepCode = normalizeCredential(step.exam)
+  const stepCode = normalizeCredential(step.exam_code ?? '')
   if (recordedCode && stepCode && recordedCode === stepCode) return true
   const recordedName = normalizeCredential(credential.credential_name ?? '')
   const stepName = normalizeCredential(step.name)
   return !!recordedName && !!stepName && (recordedName === stepName || recordedName.includes(stepName) || stepName.includes(recordedName))
+}
+
+async function loadCertificationJourneys() {
+  const limit = 100
+  const journeys: ApiRecord[] = []
+  for (let offset = 0; ; offset += limit) {
+    const page = await api.journeys({ limit, offset })
+    journeys.push(...page)
+    if (page.length < limit) return journeys
+  }
 }
 
 function CertificationPaths({ certifications, courses, onCoursePath, courseActionLabel = 'Start in-app course' }: { certifications: RecordedCredential[]; courses: Pick<Certification, 'id' | 'provider' | 'name' | 'credentials'>[]; onCoursePath: (pathId: string) => void; courseActionLabel?: string }) {
@@ -665,32 +983,47 @@ function CertificationPaths({ certifications, courses, onCoursePath, courseActio
   const [journeyError, setJourneyError] = useState('')
   const [journeysLoading, setJourneysLoading] = useState(true)
   useEffect(() => {
-    let active = true
-    // Fetch saved journeys without restricting the provider so newly onboarded
-    // certification organizations appear automatically.
-    void Promise.all([api.providers(), api.journeys({ limit: 100, offset: 0 })]).then(([providerRows, rows]) => {
-      if (!active) return
-      const names = new globalThis.Map<string, string>(recordList(providerRows).map((provider: any) => [provider.id, provider.name]))
-      const mapped = recordList(rows).map((journey: any) => ({
-        id: journey.id,
-        provider: names.get(journey.provider_id) ?? journey.provider ?? journey.provider_id ?? 'Unknown provider',
-        area: journey.area ?? journey.credential_area ?? '',
-        role: journey.role,
-        title: journey.title,
-        summary: journey.summary ?? '',
-        steps: (journey.steps ?? []).map((step: any) => ({ ...step, credential_id: step.credential_id ?? null, name: step.credential_name ?? step.name ?? step.exam ?? 'Certification', exam: credentialCode(step), note: step.note ?? '', url: step.url ?? '' })),
-      })).filter((journey: CertificationJourney) => journey.steps.length > 0)
-      setApiJourneys(mapped)
-      setJourneyError('')
-      if (mapped.length) {
-        const first = mapped[0]
-        setSelectedJourneyId(first.id)
-        setSelectedProvider(first.provider)
-        setSelectedArea(journeyArea(first))
+    let revision = 0
+    const refresh = async () => {
+      const request = ++revision
+      try {
+        const [providerRows, rows] = await Promise.all([api.providers(), loadCertificationJourneys()])
+        if (request !== revision) return
+        const names = new globalThis.Map<string, string>(providerRows.map(provider => [provider.id, provider.name]))
+        const mapped = rows.map(journey => ({
+          id: journey.id,
+          provider: names.get(journey.provider_id) ?? journey.provider ?? journey.provider_id ?? 'Unknown provider',
+          area: journey.area ?? journey.credential_area ?? '',
+          role: journey.role,
+          title: journey.title,
+          summary: journey.summary ?? '',
+          steps: (journey.steps ?? []).map((step: ApiRecord) => ({ ...step, credential_id: step.credential_id ?? null, name: step.credential_name ?? step.name ?? step.exam ?? 'Certification', exam: step.exam ?? credentialCode(step), note: step.note ?? '', url: step.url ?? '' })),
+        })).filter(journey => journey.steps.length > 0)
+        setApiJourneys(mapped)
+        setJourneyError('')
+      } catch (error) {
+        if (request === revision) setJourneyError(error instanceof Error ? error.message : 'Could not load certification journeys.')
+      } finally {
+        if (request === revision) setJourneysLoading(false)
       }
-    }).catch(error => { if (active) setJourneyError(error instanceof Error ? error.message : 'Could not load certification journeys.') }).finally(() => { if (active) setJourneysLoading(false) })
-    return () => { active = false }
+    }
+    void refresh()
+    window.addEventListener('cloudpath:content-updated', refresh)
+    return () => {
+      revision++
+      window.removeEventListener('cloudpath:content-updated', refresh)
+    }
   }, [])
+  useEffect(() => {
+    const current = apiJourneys.filter(journey => journey.provider === selectedProvider)
+    if (current.length && (!selectedArea || current.some(journey => journeyArea(journey) === selectedArea))) return
+    const requested = new URLSearchParams(window.location.search).get('roadmap')
+    const next = current[0] ?? apiJourneys.find(journey => journey.id === requested) ?? apiJourneys[0]
+    if (!next) return
+    setSelectedProvider(next.provider)
+    setSelectedArea(journeyArea(next))
+    setSelectedJourneyId(next.id)
+  }, [apiJourneys, selectedProvider, selectedArea])
   const recordedCredentials = certifications
   const providers = [...new Set(apiJourneys.map(journey => journey.provider))].sort((a, b) => a.localeCompare(b))
   const providerJourneysAll = apiJourneys.filter(journey => journey.provider === selectedProvider)
@@ -745,20 +1078,21 @@ function CertificationPaths({ certifications, courses, onCoursePath, courseActio
         <section className="roadmap-detail" key={selectedJourney.id}><div className="roadmap-detail-heading"><div><div className="eyebrow spaced">YOUR ROAD AHEAD</div><h2>{selectedJourney.title}</h2><p>{selectedJourney.summary}</p></div><div className="roadmap-completion"><b>{requiredCompletedCount}/{progressTotal}</b><span>required steps complete</span><div className="roadmap-completion-track"><span style={{ width: `${progressTotal ? Math.round((requiredCompletedCount / progressTotal) * 100) : 0}%` }}/></div></div></div>
           <div className={`roadmap-map-scene${selectedJourney.steps.length > 4 ? ' many-stops' : ''}`}><span className="map-cloud map-cloud-one"/><span className="map-cloud map-cloud-two"/><span className="map-hill map-hill-one"/><span className="map-hill map-hill-two"/><span className="map-start-flag">START</span><span className="map-goal-flag">GOAL</span>
             <svg className="roadmap-map-svg" viewBox="0 0 1000 360" preserveAspectRatio="none" aria-hidden="true"><path className="map-road-shadow" d={mapPath}/><path className="map-road-edge" d={mapPath}/><path className="map-road-bed" d={mapPath}/><path className="map-road-progress" d={mapPath} pathLength="100" strokeDasharray="100" strokeDashoffset={100 - Math.round((requiredCompletedCount / Math.max(1, progressTotal)) * 100)}/><path className="map-road-dashes" d={mapPath}/></svg>
-            {selectedJourney.steps.map((step, index) => { const point = mapPoints[index]; const isDone = completed.includes(index); const isCurrent = index === nextStep; return <button key={`${selectedJourney.id}-${step.exam}`} className={`roadmap-map-stop ${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''} ${step.optional ? 'optional' : ''} ${activeStepIndex === index ? 'focused' : ''}`} style={{ left: `${point.x}%`, top: `${point.y}%`, '--stop-delay': `${180 + index * 110}ms` } as React.CSSProperties} aria-pressed={activeStepIndex === index} aria-label={`Milestone ${index + 1}: ${step.name}, ${step.exam}${step.optional ? ', optional foundation, can be skipped' : ''}${isDone ? ', complete' : ''}`} onClick={() => setActiveStepIndex(index)}><span className="map-stop-pin">{isDone ? <Check size={16}/> : String(index + 1).padStart(2, '0')}</span><span className="map-stop-copy"><i className={step.optional ? 'map-step-optional-tag' : ''}>{step.optional ? 'OPTIONAL · CAN SKIP' : isDone ? 'COMPLETE' : isCurrent ? 'YOUR NEXT STEP' : `MILESTONE ${index + 1}`}</i><b>{step.exam}</b><small>{step.name}</small></span></button>})}
+            {selectedJourney.steps.map((step, index) => { const point = mapPoints[index]; const isDone = completed.includes(index); const isCurrent = index === nextStep; return <button key={step.id ?? index} className={`roadmap-map-stop ${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''} ${step.optional ? 'optional' : ''} ${activeStepIndex === index ? 'focused' : ''}`} style={{ left: `${point.x}%`, top: `${point.y}%`, '--stop-delay': `${180 + index * 110}ms` } as React.CSSProperties} aria-pressed={activeStepIndex === index} aria-label={`Milestone ${index + 1}: ${step.name}, ${step.exam}${step.optional ? ', optional foundation, can be skipped' : ''}${isDone ? ', complete' : ''}`} onClick={() => setActiveStepIndex(index)}><span className="map-stop-pin">{isDone ? <Check size={16}/> : String(index + 1).padStart(2, '0')}</span><span className="map-stop-copy"><i className={step.optional ? 'map-step-optional-tag' : ''}>{step.optional ? 'OPTIONAL · CAN SKIP' : isDone ? 'COMPLETE' : isCurrent ? 'YOUR NEXT STEP' : `MILESTONE ${index + 1}`}</i><b>{step.exam}</b><small>{step.name}</small></span></button>})}
           </div>
           {selectedJourney.steps[activeStepIndex] && (() => {
             const step = selectedJourney.steps[activeStepIndex]
             const credential = recordedCredentials.find(item => credentialMatchesStep(item, step))
             const isDone = !!credential
             const isCurrent = !isDone && activeStepIndex === nextStep
-            const stepIdentity = [step.exam, step.name].map(normalizeCredential).filter(Boolean)
+            const stepIdentity = [step.exam_code ?? '', step.name].map(normalizeCredential).filter(Boolean)
             const matchingCourse = courses.find(course => {
               if (normalizeCredential(course.provider) !== normalizeCredential(selectedJourney.provider)) return false
+              if (step.credential_id && course.credentials?.some(item => item.id === step.credential_id)) return true
               const courseIdentity = [course.name, ...(course.credentials ?? []).flatMap(item => [item.code, item.name])].map(value => normalizeCredential(value ?? '')).filter(Boolean)
               return courseIdentity.some(identity => stepIdentity.includes(identity))
             })
-            return <article key={`${selectedJourney.id}-${step.exam}`} className="roadmap-step-detail">
+            return <article key={step.id ?? activeStepIndex} className="roadmap-step-detail">
               <div className="roadmap-step-detail-icon"><CredentialLogo journey={selectedJourney} exam={step.exam} name={step.name}/></div>
               <div className="roadmap-step-detail-copy">
                 <div className="roadmap-step-detail-eyebrow">
@@ -845,22 +1179,31 @@ function Settings({ email, usesGoogle, onDeleteAccount }: {
   </div> : <form className="settings-password-form" onSubmit={event => void changePassword(event)}><h3>Change password</h3><p>Enter your current password and choose a new password with at least 8 characters. If you sign in with Google or Microsoft, change that password through your provider.</p><label htmlFor="settings-current-password">Current password</label><input id="settings-current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} required disabled={passwordBusy}/><label htmlFor="settings-new-password">New password</label><input id="settings-new-password" type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={event => setNewPassword(event.target.value)} required disabled={passwordBusy}/><label htmlFor="settings-confirm-password">Confirm new password</label><input id="settings-confirm-password" type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} required disabled={passwordBusy}/>{newPassword && confirmPassword && newPassword !== confirmPassword && <p className="settings-security-error" role="alert">The new passwords do not match.</p>}{passwordError && <p className="settings-security-error" role="alert">{passwordError}</p>}{passwordMessage && <p className="settings-security-success" role="status">{passwordMessage}</p>}<button className="button primary" type="submit" disabled={passwordBusy || newPassword.length < 8 || newPassword !== confirmPassword}>{passwordBusy ? 'Updating…' : 'Update password'}</button></form>}<div className="settings-sessions-row"><div><h3>Other signed-in sessions</h3><p>Sign out every other device. This device will stay signed in.</p>{sessionsError && <p className="settings-security-error" role="alert">{sessionsError}</p>}{sessionsMessage && <p className="settings-security-success" role="status">{sessionsMessage}</p>}</div><button className="button subtle-button" type="button" onClick={() => void revokeOtherSessions()} disabled={sessionsBusy}>{sessionsBusy ? 'Signing out…' : 'Sign out other sessions'}</button></div><p className="settings-security-note">Two-factor authentication is not available yet.</p></section><AccountDeletion email={email} usesGoogle={usesGoogle} onDeleteAccount={onDeleteAccount}/></>
 }
 
-export function PathView({ path, progress, courseComplete, hasCertificate, onViewCertificate, onTopic, onBack }: { path: Certification; progress: LearnerProgress; courseComplete: boolean; hasCertificate: boolean; onViewCertificate: () => void; onTopic: (id: string) => void; onBack: () => void }) {
+export function PathView({ path, progress, courseComplete, hasCertificate, onViewCertificate, onTopic, onOpen, onBack }: { path: Certification; progress: LearnerProgress; courseComplete: boolean; hasCertificate: boolean; onViewCertificate: () => void; onTopic: (id: string) => void; onOpen: (page: LearningPage) => void; onBack: () => void }) {
+  const completion = (hasCertificate || courseComplete) && <div className="adv-completion-note">
+    <CheckCircle2 size={21}/><div><b>{hasCertificate ? 'Course complete' : 'Required lessons complete'}</b>
+      <p>{hasCertificate ? 'You can revisit the course whenever you like.' : 'Your certificate is prepared automatically after all required quizzes are passed.'}</p>
+    </div>{hasCertificate && <button className="button subtle-button" onClick={onViewCertificate}>View your certificate <Award size={16}/></button>}
+  </div>
+  if (path.concepts?.length) return <CourseRoad key={path.id} course={path} progress={progress} hasCertificate={hasCertificate} onBack={onBack}
+    onConcept={concept => onOpen({ course: path, concept, view: 'concept' })} completion={completion} />
   return <div className="cp-compact-path-page">
-    <AdventurePath key={path.id} path={path} progress={progress} onTopic={onTopic} intro={<>
+    <AdventurePath key={path.id} path={path} progress={progress} hasCertificate={hasCertificate} onStop={onTopic} intro={<>
       <button className="back-link" onClick={onBack}><ArrowLeft size={15}/>All learning tracks</button>
       <header className="adv-page-intro is-compact"><div className="adv-intro-copy"><h1>{path.name}</h1></div></header>
-      {(hasCertificate || courseComplete) && <div className="adv-completion-note"><CheckCircle2 size={21}/><div><b>{hasCertificate ? 'Completed · Your adventure is yours to revisit.' : 'Required lessons complete'}</b><p>{hasCertificate ? 'Review completed topics without changing your completion. Pass each remaining topic quiz to unlock the next stop.' : 'Your certificate is prepared automatically after all required topic quizzes are passed.'}</p></div>{hasCertificate && <button className="button subtle-button" onClick={onViewCertificate}>View your certificate <Award size={16}/></button>}</div>}
+      {completion}
     </>}/>
   </div>
 }
 
-function Lesson({ path, topic, online, status, offlineSaved, offlineSaving, offlineUpdatedAt, offlineError, onSaveOffline, aiEnabled, aiBlockMessage, readingUpgrade, readingTokensRemaining, setSimpleOpen, chatOpen, chatWidth, setChatWidth, onAiUsageChanged, onExplainSimply, onRealWorldExample, initialPrompt, onChatClose, onBack, onQuiz, previousTopic, onNext }: { path: Certification; topic: Topic; online: boolean; status: string; offlineSaved: boolean; offlineSaving: boolean; offlineUpdatedAt: string | null; offlineError: string; onSaveOffline: () => void; aiEnabled: boolean; aiBlockMessage: string; readingUpgrade: boolean; readingTokensRemaining?: number; setSimpleOpen: (b: boolean) => void; chatOpen: boolean; chatWidth: number; setChatWidth: (width: number) => void; onAiUsageChanged: () => void; onExplainSimply: () => void; onRealWorldExample: () => void; initialPrompt: { id: number; topicId: string; prompt: string } | null; onChatClose: () => void; onBack: () => void; onQuiz: () => void; previousTopic?: { title: string; onReview: () => void }; onNext?: () => void }) {
+function Lesson({ path, topic, online, status, offlineSaved, offlineSaving, offlineUpdatedAt, offlineError, onSaveOffline, aiEnabled, aiBlockMessage, readingUpgrade, readingTokensRemaining, setSimpleOpen, chatOpen, chatWidth, setChatWidth, onAiUsageChanged, onExplainSimply, onRealWorldExample, initialPrompt, onChatClose, onBack, onQuiz, reading, conceptReading, onNext }: { path: Certification; topic: Topic; online: boolean; status: string; offlineSaved: boolean; offlineSaving: boolean; offlineUpdatedAt: string | null; offlineError: string; onSaveOffline: () => void; aiEnabled: boolean; aiBlockMessage: string; readingUpgrade: boolean; readingTokensRemaining?: number; setSimpleOpen: (b: boolean) => void; chatOpen: boolean; chatWidth: number; setChatWidth: (width: number) => void; onAiUsageChanged: () => void; onExplainSimply: () => void; onRealWorldExample: () => void; initialPrompt: { id: number; topicId: string; prompt: string } | null; onChatClose: () => void; onBack: () => void; onQuiz: () => void; reading: { read: boolean; busy: boolean; onRead: () => void }; conceptReading?: { title: string; topicIds: string[]; onPrevious?: () => void; next?: { label: string; opensQuiz: boolean; onClick: () => void } }; onNext?: () => void }) {
   const lessonFrameRef = useRef<HTMLIFrameElement | null>(null)
   const lessonFrameToken = useRef(crypto.randomUUID()).current
   const wasChatOpen = useRef(chatOpen)
   const frameDocument = useMemo(() => topic.contentHtml ? safeLessonPreviewDocument(topic.contentHtml, lessonFrameToken) : '', [topic.contentHtml, lessonFrameToken])
-  const topicNumber = Math.max(0, path.topics.findIndex(item => item.id === topic.id)) + 1
+  const documentationLinks = topic.docs.filter(doc => doc.url.trim())
+  const readingTopics = conceptReading?.topicIds ?? path.topics.map(item => item.id)
+  const topicNumber = Math.max(0, readingTopics.indexOf(topic.id)) + 1
   const lessonCredential = path.credentials?.find(item => item.code)?.code || path.name
   useLayoutEffect(() => {
     const frame = lessonFrameRef.current
@@ -881,7 +1224,34 @@ function Lesson({ path, topic, online, status, offlineSaved, offlineSaving, offl
     if (wasChatOpen.current && !chatOpen) onAiUsageChanged()
     wasChatOpen.current = chatOpen
   }, [chatOpen, onAiUsageChanged])
-  return <><div className="lesson-reader-topbar"><button className="back-link" onClick={onBack}><ArrowLeft size={15}/>{path.name}</button><LessonToolbar duration={topic.duration} status={status} offlineSaved={offlineSaved} offlineSaving={offlineSaving} offlineUpdatedAt={offlineUpdatedAt} offlineError={offlineError} onSaveOffline={onSaveOffline}/></div><div className="lesson-document-meta" aria-label="Lesson details"><span className="lesson-meta-tag lesson-meta-brand">Cloud Notes</span><span className="lesson-meta-tag">{lessonCredential}</span><span className="lesson-meta-tag">{path.name} · Topic {topicNumber} of {path.topics.length}</span><span className="lesson-meta-tag">{path.level} lesson</span></div>{previousTopic && <nav className="lesson-review-navigation" aria-label="Review a previous topic"><button className="button subtle-button" type="button" onClick={previousTopic.onReview}><ArrowLeft size={15}/> Review {previousTopic.title}</button></nav>}<div className={`lesson-layout ${chatOpen ? 'lesson-chat-active' : ''} ${topic.contentHtml ? 'has-rich-content' : ''}`}><article className="lesson-body">{!topic.contentHtml && <header className="lesson-fallback-heading"><h1>{topic.title}</h1></header>}<div className="lesson-content">{frameDocument && <iframe ref={lessonFrameRef} className="lesson-html-content" title={`${topic.title} lesson content`} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" srcDoc={frameDocument}/>}<div className="lesson-section"><div className="section-kicker"><span className="section-number">01</span> THE IDEA</div><h2>What you’ll learn</h2><p>{topic.summary}</p><div className="callout"><span className="callout-icon"><Cloud size={18}/></span><p>{topic.example}</p></div></div><div className="lesson-section"><div className="section-kicker"><span className="section-number">02</span> KEY LANGUAGE</div><h2>Terms to know</h2>{topic.keyTerms.length ? <div className="term-list">{topic.keyTerms.map((term, i) => <div className="term-row" key={term}><span className="term-bullet">{String(i + 1).padStart(2, '0')}</span><span><b>{term}</b></span></div>)}</div> : <p>No key terms are published for this topic.</p>}</div><section className="simple-panel ai-topic-helper"><div className="ai-topic-helper-heading"><span className="simple-icon"><MessageCircle size={16}/></span><div><b>Study help</b><small>{aiEnabled ? `Ask about ${topic.title} in clear, beginner-friendly language.` : aiBlockMessage}</small></div></div>{readingUpgrade && <a className="button subtle-button" href="/subscribe">Get more reading AI with Premium</a>}<div className="ai-topic-helper-actions"><button type="button" className="text-link" disabled={!aiEnabled} title={!aiEnabled ? aiBlockMessage : undefined} onClick={() => { setSimpleOpen(false); onExplainSimply() }}>Explain in simple English <ArrowRight size={15}/></button><button type="button" className="text-link" disabled={!aiEnabled} title={!aiEnabled ? aiBlockMessage : undefined} onClick={onRealWorldExample}>Show a real-world example <ArrowRight size={15}/></button></div></section><div className="lesson-section docs-section"><div className="section-kicker"><span className="section-number">03</span> KEEP EXPLORING</div><h2>Official documentation</h2><p className="docs-note">Resources published for this topic.</p><div className="doc-list">{topic.docs.map((doc, i) => <a className="doc-link" key={`${doc.title}-${i}`} href={doc.url} target="_blank" rel="noreferrer"><span className="doc-icon"><BookOpen size={16}/></span><span><b>{doc.title}</b><small>{doc.provider} <i>·</i> {doc.topic}</small></span><ArrowRight size={16}/></a>)}</div></div><div className="lesson-footer"><button className="button primary" disabled={!online} title={!online ? "A network connection is required to load and submit the topic quiz." : undefined} onClick={onQuiz}><ListChecks size={16}/>{online ? "Take topic quiz" : "Quiz needs internet"} <ArrowRight size={16}/></button>{onNext && <button className="text-link" disabled={status !== 'Mastered'} title={status !== 'Mastered' ? 'Pass this topic quiz to unlock the next topic.' : undefined} onClick={onNext}>{status === 'Mastered' ? 'Continue to next topic' : 'Pass quiz to unlock next topic'} <ArrowRight size={15}/></button>}</div></div></article><LessonChat key={`${path.id}:${topic.id}`} path={path} topic={topic} open={chatOpen} aiEnabled={aiEnabled} aiBlockMessage={aiBlockMessage} readingUpgrade={readingUpgrade} readingTokensRemaining={readingTokensRemaining} onUsageChanged={onAiUsageChanged} width={chatWidth} setWidth={setChatWidth} initialPrompt={initialPrompt} onClose={onChatClose}/></div><div className={`lesson-bot-launcher${chatOpen ? ' is-open' : ''}`}><span className="lesson-bot-prompt"><i/> {chatOpen ? 'Minimize study bot' : 'Need a simple explanation? Ask Bot'}</span><button type="button" className="lesson-bot-button" aria-label={chatOpen ? 'Minimize study bot' : 'Open study bot'} title={aiEnabled ? 'Ask Cloud Learning' : aiBlockMessage} onClick={() => { if (chatOpen) onChatClose(); else if (aiEnabled) { setSimpleOpen(false); onExplainSimply() } }}><span className="lesson-bot-ripple"/><svg viewBox="0 0 64 64" aria-hidden="true"><line x1="32" y1="9" x2="32" y2="18" stroke="#e0e7ff" strokeWidth="3" strokeLinecap="round"/><circle className="lesson-bot-antenna" cx="32" cy="8" r="4.5" fill="#38bdf8"/><rect x="9" y="26" width="5" height="12" rx="2.5" fill="#bae6fd"/><rect x="50" y="26" width="5" height="12" rx="2.5" fill="#bae6fd"/><rect x="13" y="18" width="38" height="30" rx="12" fill="#fff"/><rect x="18" y="23" width="28" height="20" rx="8" fill="#172b4d"/><circle className="lesson-bot-eye" cx="26" cy="31.5" r="3.2" fill="#38bdf8"/><circle className="lesson-bot-eye" cx="38" cy="31.5" r="3.2" fill="#38bdf8"/><path d="M 27 37.5 Q 32 41.5 37 37.5" stroke="#a5b4fc" strokeWidth="2.2" strokeLinecap="round" fill="none"/></svg></button></div></>
+  return <><div className="lesson-reader-topbar"><button className="back-link" onClick={onBack}><ArrowLeft size={15}/>{conceptReading?.title ?? path.name}</button><LessonToolbar duration={topic.duration} status={status} offlineSaved={offlineSaved} offlineSaving={offlineSaving} offlineUpdatedAt={offlineUpdatedAt} offlineError={offlineError} onSaveOffline={onSaveOffline}/></div><div className="lesson-document-meta" aria-label="Lesson details"><span className="lesson-meta-tag lesson-meta-brand">Cloud Notes</span><span className="lesson-meta-tag">{lessonCredential}</span><span className="lesson-meta-tag">{path.name} · Topic {topicNumber} of {readingTopics.length}</span><span className="lesson-meta-tag">{conceptReading?.title ?? path.level}</span></div><div className={`lesson-layout ${chatOpen ? 'lesson-chat-active' : ''} ${topic.contentHtml ? 'has-rich-content' : ''}`}><article className="lesson-body">{!topic.contentHtml && <header className="lesson-fallback-heading"><h1>{topic.title}</h1></header>}<div className="lesson-content">{frameDocument && <iframe ref={lessonFrameRef} className="lesson-html-content" title={`${topic.title} lesson content`} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" srcDoc={frameDocument}/>}<div className="lesson-section"><div className="section-kicker"><span className="section-number">01</span> THE IDEA</div><h2>What you’ll learn</h2><p>{topic.summary}</p><div className="callout"><span className="callout-icon"><Cloud size={18}/></span><p>{topic.example}</p></div></div><div className="lesson-section"><div className="section-kicker"><span className="section-number">02</span> KEY LANGUAGE</div><h2>Terms to know</h2>{topic.keyTerms.length ? <div className="term-list">{topic.keyTerms.map((term, i) => <div className="term-row" key={term}><span className="term-bullet">{String(i + 1).padStart(2, '0')}</span><span><b>{term}</b></span></div>)}</div> : <p>No key terms are published for this topic.</p>}</div><section className="simple-panel ai-topic-helper"><div className="ai-topic-helper-heading"><span className="simple-icon"><MessageCircle size={16}/></span><div><b>Study help</b><small>{aiEnabled ? `Ask about ${topic.title} in clear, beginner-friendly language.` : aiBlockMessage}</small></div></div>{readingUpgrade && <a className="button subtle-button" href="/subscribe">Get more reading AI with Premium</a>}<div className="ai-topic-helper-actions"><button type="button" className="text-link" disabled={!aiEnabled} title={!aiEnabled ? aiBlockMessage : undefined} onClick={() => { setSimpleOpen(false); onExplainSimply() }}>Explain in simple English <ArrowRight size={15}/></button><button type="button" className="text-link" disabled={!aiEnabled} title={!aiEnabled ? aiBlockMessage : undefined} onClick={onRealWorldExample}>Show a real-world example <ArrowRight size={15}/></button></div></section>{documentationLinks.length > 0 && (
+      <div className="lesson-section docs-section">
+        <h2>Official documentation</h2>
+        <div className="doc-list">
+          {documentationLinks.map((doc, i) => (
+            <a className="doc-link" key={`${doc.title}-${i}`} href={doc.url} target="_blank" rel="noreferrer">
+              <span className="doc-icon"><BookOpen size={16}/></span>
+              <span><b>{doc.title}</b><small>{doc.provider} <i>·</i> {doc.topic}</small></span>
+              <ArrowRight size={16}/>
+            </a>
+          ))}
+        </div>
+      </div>
+    )}<div className="lesson-footer">
+    {!reading.read && <button className="button subtle-button" type="button" disabled={reading.busy || !online} onClick={reading.onRead}>
+      <Check size={16}/>{reading.busy ? 'Saving…' : 'Mark as read'}
+    </button>}
+    {conceptReading ? <>
+    {reading.read && conceptReading.onPrevious && <button className="button subtle-button" type="button" onClick={conceptReading.onPrevious}>
+      <ArrowLeft size={16}/> Previous topic
+    </button>}
+    {conceptReading.next && <button className="button primary" type="button"
+      disabled={reading.busy || (!online && (!reading.read || conceptReading.next.opensQuiz))} onClick={conceptReading.next.onClick}>
+      {conceptReading.next.label} <ArrowRight size={15}/>
+    </button>}
+    {!online && !reading.read && <small>Go online to save your reading progress.</small>}
+    {!online && reading.read && conceptReading.next?.opensQuiz && <small>Go online to take the quiz.</small>}
+  </> : <><button className="button primary" disabled={!online} title={!online ? "A network connection is required to load and submit the topic quiz." : undefined} onClick={onQuiz}><ListChecks size={16}/>{online ? "Take topic quiz" : "Quiz needs internet"} <ArrowRight size={16}/></button>{onNext && <button className="text-link" disabled={status !== 'Mastered'} title={status !== 'Mastered' ? 'Pass this topic quiz to unlock the next topic.' : undefined} onClick={onNext}>{status === 'Mastered' ? 'Continue to next topic' : 'Pass quiz to unlock next topic'} <ArrowRight size={15}/></button>}</>}</div></div></article><LessonChat key={`${path.id}:${topic.id}`} path={path} topic={topic} open={chatOpen} aiEnabled={aiEnabled} aiBlockMessage={aiBlockMessage} readingUpgrade={readingUpgrade} readingTokensRemaining={readingTokensRemaining} onUsageChanged={onAiUsageChanged} width={chatWidth} setWidth={setChatWidth} initialPrompt={initialPrompt} onClose={onChatClose}/></div><div className={`lesson-bot-launcher${chatOpen ? ' is-open' : ''}`}><span className="lesson-bot-prompt"><i/> {chatOpen ? 'Minimize study bot' : 'Need a simple explanation? Ask Bot'}</span><button type="button" className="lesson-bot-button" aria-label={chatOpen ? 'Minimize study bot' : 'Open study bot'} title={aiEnabled ? 'Ask Cloud Learning' : aiBlockMessage} onClick={() => { if (chatOpen) onChatClose(); else if (aiEnabled) { setSimpleOpen(false); onExplainSimply() } }}><span className="lesson-bot-ripple"/><svg viewBox="0 0 64 64" aria-hidden="true"><line x1="32" y1="9" x2="32" y2="18" stroke="#e0e7ff" strokeWidth="3" strokeLinecap="round"/><circle className="lesson-bot-antenna" cx="32" cy="8" r="4.5" fill="#38bdf8"/><rect x="9" y="26" width="5" height="12" rx="2.5" fill="#bae6fd"/><rect x="50" y="26" width="5" height="12" rx="2.5" fill="#bae6fd"/><rect x="13" y="18" width="38" height="30" rx="12" fill="#fff"/><rect x="18" y="23" width="28" height="20" rx="8" fill="#172b4d"/><circle className="lesson-bot-eye" cx="26" cy="31.5" r="3.2" fill="#38bdf8"/><circle className="lesson-bot-eye" cx="38" cy="31.5" r="3.2" fill="#38bdf8"/><path d="M 27 37.5 Q 32 41.5 37 37.5" stroke="#a5b4fc" strokeWidth="2.2" strokeLinecap="round" fill="none"/></svg></button></div></>
 }
 
 function TutorBotAvatar() {

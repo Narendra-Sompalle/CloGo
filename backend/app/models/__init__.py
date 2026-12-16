@@ -12,6 +12,7 @@ from .practice_tests import (
     PracticeTestAttempt,
     PracticeTestAttemptAnswer,
 )
+from .exam_dumps import ExamDump, ExamDumpPurchase, ExamDumpRefund
 from .final_exams import (
     PathFinalExamBank,
     CourseFinalExamAttempt,
@@ -46,6 +47,7 @@ __all__ = [
     'BlogPost', 'BlogPostVersion', 'AIAgent', 'AIGenerationRun', 'Quiz', 'Question',
     'QuestionOption', 'CertificationExam', 'ExamQuestionSet', 'ExamQuestion',
     'ExamQuestionOption', 'PracticeTestAttempt', 'PracticeTestAttemptAnswer',
+    'ExamDump', 'ExamDumpPurchase', 'ExamDumpRefund',
     'PathFinalExamBank', 'CourseFinalExamAttempt', 'CourseFinalExamAnswer',
     'LearnerCertificate',
     'CertificateOnboardingRequest',

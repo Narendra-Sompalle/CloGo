@@ -1,6 +1,8 @@
 type LearningTopicInput = {
   topic_id?: string
   topic_title: string
+  lesson?: string
+  concept?: string
   title: string
   slug: string
   summary: string
@@ -101,7 +103,10 @@ export function isPracticeQuestionReadyForBank(question: PracticeQuestionInput) 
   return false
 }
 
-export function buildCertificateOnboardingMetadata(draft: OnboardingPayloadInput) {
+export function buildCertificateOnboardingMetadata(
+  draft: OnboardingPayloadInput,
+  { includePracticeBank = true }: { includePracticeBank?: boolean } = {},
+) {
   return {
     certificate: {
       provider_id: draft.provider_id,
@@ -119,6 +124,11 @@ export function buildCertificateOnboardingMetadata(draft: OnboardingPayloadInput
       learning_topics: draft.learning_topics.map((source, index) => ({
         topic_title: source.topic_title.trim(),
         ...(source.topic_id ? { topic_id: source.topic_id } : {}),
+        ...(source.lesson !== undefined && source.concept !== undefined ? {
+          placement: source.lesson.trim() || source.concept.trim()
+            ? { lesson: source.lesson.trim(), concept: source.concept.trim() }
+            : null,
+        } : {}),
         title: source.title.trim(),
         slug: source.slug.trim(),
         file_part: `html_${index}`,
@@ -137,7 +147,7 @@ export function buildCertificateOnboardingMetadata(draft: OnboardingPayloadInput
         options: question.options.map((text, index) => ({ text: text.trim(), is_correct: index === question.answer })).filter(option => option.text),
       })),
     } : draft.id ? { quiz_questions: [] } : {}),
-    ...(draft.exam_questions.length || draft.id ? {
+    ...(includePracticeBank && (draft.exam_questions.length || draft.id) ? {
       practice_bank: {
         ...(draft.question_set_id ? { question_set_id: draft.question_set_id } : {}),
         exam_id: draft.exam_id || null,
