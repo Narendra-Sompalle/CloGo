@@ -1,24 +1,17 @@
 """Shared published practice-question eligibility, used without changing attempts."""
 import uuid
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from app import models as m
 
 
-def _valid_question_options(db: Session, question: m.ExamQuestion):
-    options = db.scalars(
-        select(m.ExamQuestionOption)
-        .where(m.ExamQuestionOption.question_id == question.id)
-        .order_by(m.ExamQuestionOption.position)
-    ).all()
+def _valid_question_options(question, options):
     correct_count = sum(option.is_correct for option in options)
     if len(options) < 2 or correct_count < 1:
-        return None
+        return False
     if question.question_type == "single_choice" and correct_count != 1:
-        return None
-    if question.question_type not in {"single_choice", "multiple_select", "image_choice"}:
-        return None
-    return options
+        return False
+    return question.question_type in {"single_choice", "multiple_select", "image_choice"}
 
 
 def _published_sets_for_exam(db: Session, exam_id: uuid.UUID):
@@ -36,6 +29,8 @@ def _questions_for_set(
     db: Session,
     question_set_id: uuid.UUID,
     topic_ids: set[str] | None = None,
+    *,
+    question_ids=None,
 ):
     query = select(m.ExamQuestion).where(
         m.ExamQuestion.question_set_id == question_set_id,
@@ -45,19 +40,19 @@ def _questions_for_set(
         if not topic_ids:
             return []
         query = query.where(m.ExamQuestion.topic_id.in_(topic_ids))
-    questions = db.scalars(query.order_by(m.ExamQuestion.position)).all()
+    if question_ids is not None:
+        query = query.where(m.ExamQuestion.id.in_(question_ids))
+    questions = db.scalars(query.options(selectinload(m.ExamQuestion.options)).order_by(m.ExamQuestion.position)).all()
     result = []
     for question in questions:
-        options = db.scalars(select(m.ExamQuestionOption).where(
-            m.ExamQuestionOption.question_id == question.id
-        ).order_by(m.ExamQuestionOption.position)).all()
+        options = question.options
         if question.content_json and question.content_json.get("question_html"):
             result.append((question, options))
         elif question.question_type == "yes_no_statements" and _valid_yes_no_question(question):
             result.append((question, options))
         elif question.question_type in {"dropdown", "hotspot", "drag_drop_match", "drag_drop_workflow"} and _valid_structured_question(question):
             result.append((question, options))
-        elif question.question_type in {"single_choice", "multiple_select", "image_choice"} and _valid_question_options(db, question) is not None:
+        elif _valid_question_options(question, options):
             result.append((question, options))
     return result
 

@@ -1,5 +1,6 @@
 """Course-scoped practice snapshots and server-side challenge scoring."""
 import re
+from random import SystemRandom
 from fastapi import HTTPException
 from sqlalchemy import select
 from app import models as m
@@ -11,7 +12,7 @@ def _code(value):
     return re.sub(r'[^a-z0-9]', '', (value or '').lower())
 
 
-def course_bank(db, course_id, question_set_id=None):
+def course_bank(db, course_id, question_set_id=None, *, question_ids=None, sample_size=None):
     course = db.get(m.CertificationPath, course_id)
     if course is None or not course.is_published:
         return None, []
@@ -30,9 +31,8 @@ def course_bank(db, course_id, question_set_id=None):
     best = (None, [])
     for bank, exam in db.execute(query).all():
         mapped = bank.id in linked or exam.catalog_key in keys or (_code(exam.exam_code) in codes if exam.exam_code else False) or exam.name.strip().casefold() in names
-        questions = _questions_for_set(db, bank.id, None if mapped else topic_ids)
         snapshots = []
-        for question, options in questions:
+        for question, options in _bank_candidates(db, bank.id, None if mapped else topic_ids, question_ids, sample_size):
             content = question.content_json or {}
             markup = content.get('question_html')
             correct_ids = [str(item.id) for item in options if item.is_correct]
@@ -54,11 +54,30 @@ def course_bank(db, course_id, question_set_id=None):
                 'content': content, 'question_html': markup, 'concept': question.concept, 'difficulty': question.difficulty,
                 'options': [{'id': str(item.id), 'text': item.option_text} for item in options],
                 'correct_response': key, 'explanation': question.explanation or ''})
+            if sample_size is not None and len(snapshots) == sample_size:
+                return bank, snapshots
         if len(snapshots) >= 5:
             return bank, snapshots
         if len(snapshots) > len(best[1]):
             best = (bank, snapshots)
     return best
+
+
+def _bank_candidates(db, bank_id, topic_ids, question_ids, sample_size):
+    if sample_size is None:
+        yield from _questions_for_set(db, bank_id, topic_ids, question_ids=question_ids)
+        return
+    question = m.ExamQuestion
+    query = select(question.id).where(question.question_set_id == bank_id, question.status == 'published')
+    if topic_ids is not None:
+        query = query.where(question.topic_id.in_(topic_ids))
+    candidates = list(db.scalars(query))
+    SystemRandom().shuffle(candidates)
+    # Load a few extra candidates in case questions fail an eligibility check.
+    for start in range(0, len(candidates), 16):
+        ids = candidates[start:start + 16]
+        eligible = {item.id: (item, options) for item, options in _questions_for_set(db, bank_id, topic_ids, question_ids=ids)}
+        yield from (eligible[key] for key in ids if key in eligible)
 
 
 def public_question(question, redact_answer_metadata=False):

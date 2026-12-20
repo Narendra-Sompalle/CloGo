@@ -1,8 +1,8 @@
 """Private challenges using course practice questions; legacy quiz history is preserved."""
-import random
 import secrets
 import hashlib
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import case, delete, exists, func, or_, select
 from sqlalchemy.orm import Session
@@ -350,7 +350,8 @@ def check_delivery(db, row):
     if blocked(db, row.challenger_id, row.recipient_id):
         raise HTTPException(409, 'This invitation is unavailable')
     if row.snapshot.get('source') == 'practice_exam':
-        bank, eligible = course_bank(db, row.course_id, row.question_set_id) if row.question_set_id else (None, [])
+        question_ids = [UUID(question['id']) for question in row.snapshot['questions']]
+        bank, eligible = course_bank(db, row.course_id, row.question_set_id, question_ids=question_ids) if row.question_set_id else (None, [])
         if bank is None:
             raise HTTPException(409, 'The practice bank is no longer available in this course')
     else:
@@ -636,17 +637,18 @@ def create(db, actor, payload, active_duel=False):
         raise HTTPException(429, 'Challenge limit reached: at most 10 per day and 5 pending invitations')
     if incoming >= 20:
         raise HTTPException(429, 'This learner cannot receive more invitations right now')
-    bank, questions = course_bank(db, payload.course_id)
+    bank, questions = course_bank(db, payload.course_id, sample_size=5)
     if bank is None or len(questions) < 5:
         raise HTTPException(422, 'This course needs at least five eligible published practice questions for a challenge')
     exam = db.get(m.CertificationExam, bank.exam_id)
+    now = now_utc()
     row = m.QuizChallenge(challenger_id=actor.id, recipient_id=recipient.id, pair_key=pair_key, request_id=payload.request_id,
         question_set_id=bank.id, course_id=course.id, course_name=course.name,
         quiz_title=f'{exam.name} · 5-question challenge', topic_title=course.name, question_count=5,
         snapshot={'source': 'practice_exam', 'question_set_id': str(bank.id), 'course_id': course.id,
             'challenger_label': next(item.challenge_label for item in enrollments if item.learner_id == actor.id),
             'recipient_label': next(item.challenge_label for item in enrollments if item.learner_id == recipient.id),
-            'questions': random.SystemRandom().sample(questions, 5)},
+            'questions': questions},
         status='pending' if active_duel else 'draft', challenger_first=True, is_active_duel=active_duel,
         created_at=now, sent_at=now if active_duel else None,
         expires_at=now + (timedelta(seconds=30) if active_duel else QUIZ_INVITATION_WINDOW))

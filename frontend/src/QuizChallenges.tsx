@@ -1,9 +1,8 @@
 import { isInlineDropdown } from './questionBank'
-import { motion } from 'framer-motion'
 import { ArrowRight, BookOpen, History, Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Send, ShieldBan, Trophy } from 'lucide-react'
-import { challengeApi, QUIZ_CHALLENGE_STAKE, type Challenge, type ChallengePerson, type ChallengeBank, type ChallengeQuestion, type ChallengeCourse, type ChallengeBlock, type ChallengeReview } from './challengeApi'
+import { ArrowLeft, ShieldBan, Trophy } from 'lucide-react'
+import { challengeApi, QUIZ_CHALLENGE_STAKE, type Challenge, type ChallengePerson, type ChallengeQuestion, type ChallengeCourse, type ChallengeBlock, type ChallengeReview } from './challengeApi'
 import { PracticeQuestionRenderer, ReviewAnswerDisplay, ExamPrompt, type QuestionResponse } from './PracticeTest'
 import { normalizeChallengeQuestion } from './challengeQuestion'
 import ChallengeAIExplanation from './ChallengeAIExplanation'
@@ -49,6 +48,7 @@ export function ChallengePlayPanel({ challenge, questionIndex, answers, onQuesti
   }
   const advanceRef = useRef(advance)
   advanceRef.current = advance
+  useEffect(() => { if (!working) advanceLock.current = false }, [working])
   useEffect(() => {
     if (!questions.length) return
     advanceLock.current = false
@@ -56,9 +56,12 @@ export function ChallengePlayPanel({ challenge, questionIndex, answers, onQuesti
     const tick = () => {
       const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
       setSecondsLeft(remaining)
-      if (remaining === 0) advanceRef.current()
+      if (remaining === 0) {
+        window.clearInterval(timer)
+        advanceRef.current()
+      }
     }
-    tick()
+    setSecondsLeft(15)
     const timer = window.setInterval(tick, 100)
     return () => window.clearInterval(timer)
   }, [challenge.id, questionIndex, questions.length])
@@ -95,15 +98,14 @@ export function ChallengeQuestionReview({ question, challengeId, aiEnabled = fal
     {question.explanation && <div className="challenge-explanation"><b>Explanation</b><p>{question.explanation}</p></div>}{challengeId && <ChallengeAIExplanation challengeId={challengeId} questionId={question.id} enabled={aiEnabled} blockMessage={aiBlockMessage} onUsageChanged={onAiUsageChanged}/>}</article>
 }
 
-export default function QuizChallenges({ learnerId, online, openChallengeId = '', onOpenHandled, premiumAccess, aiEnabled = false, aiBlockMessage = 'Checking study help…', onAiUsageChanged, prefill, onPrefillHandled, onStudyCourse }: { learnerId: string; online: boolean; openChallengeId?: string; onOpenHandled?: () => void; premiumAccess?: boolean; aiEnabled?: boolean; aiBlockMessage?: string; onAiUsageChanged?: () => void; prefill?: { courseId: string; person: ChallengePerson } | null; onPrefillHandled?: () => void; onStudyCourse?: (courseId?: string) => void }) {
+export default function QuizChallenges({ learnerId, online, openChallengeId: activeId = '', onOpen, onClose, premiumAccess, aiEnabled = false, aiBlockMessage = 'Checking study help…', onAiUsageChanged, prefill, onPrefillHandled, onStudyCourse }: { learnerId: string; online: boolean; openChallengeId?: string; onOpen?: (id: string) => void; onClose?: () => void; premiumAccess?: boolean; aiEnabled?: boolean; aiBlockMessage?: string; onAiUsageChanged?: () => void; prefill?: { courseId: string; person: ChallengePerson } | null; onPrefillHandled?: () => void; onStudyCourse?: (courseId?: string) => void }) {
   const [rows, setRows] = useState<Challenge[]>([])
-  const [bank, setBank] = useState<ChallengeBank | null>(null)
-  const [bankError, setBankError] = useState('')
   const [questionIndex, setQuestionIndex] = useState(0)
   const [blocks, setBlocks] = useState<ChallengeBlock[]>([])
   const [courses, setCourses] = useState<ChallengeCourse[]>([])
   const [courseId, setCourseId] = useState('')
-  const [quizLoading, setQuizLoading] = useState(false)
+  const [coursesLoading, setCoursesLoading] = useState(true)
+  const [setupError, setSetupError] = useState('')
   const [direction, setDirection] = useState('all')
   const [page, setPage] = useState(0)
   const [historyExpanded, setHistoryExpanded] = useState(false)
@@ -116,13 +118,14 @@ export default function QuizChallenges({ learnerId, online, openChallengeId = ''
   const [notice, setNotice] = useState('')
   const [availableXp, setAvailableXp] = useState<number | null>(null)
   const [recipient, setRecipient] = useState<ChallengePerson | null>(null)
-  const [inviteSecondsLeft, setInviteSecondsLeft] = useState(30)
+  const [inviteSecondsLeft, setInviteSecondsLeft] = useState(0)
 
-  const [activeId, setActiveId] = useState('')
-  const [active, setActive] = useState<Challenge | null>(null)
-  const [detailLoading, setDetailLoading] = useState(false)
+  const [openedChallenge, setActive] = useState<Challenge | null>(null)
+  const [detailError, setDetailError] = useState('')
   const [answers, setAnswers] = useState<Record<string, QuestionResponse>>({})
   const [reportReason, setReportReason] = useState('')
+  const active = openedChallenge?.id === activeId ? openedChallenge : null
+  const playing = active !== null && canAnswerChallenge(active) && !!active.questions?.length
   const course = courses.find(item => item.id === courseId)
   const insufficientXpError = new RegExp(`need (?:at least )?${QUIZ_CHALLENGE_STAKE} available xp`, 'i').test(error)
   const showXpGate = (availableXp !== null && availableXp < QUIZ_CHALLENGE_STAKE) || insufficientXpError
@@ -145,72 +148,92 @@ export default function QuizChallenges({ learnerId, online, openChallengeId = ''
   }, [active?.id, active?.current_question, active?.question_deadline_at])
 
   useEffect(() => {
-    const deadline = active?.status === 'pending' ? new Date(active.expires_at).getTime() : 0
-    const tick = () => setInviteSecondsLeft(deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 30)
+    if (active?.status !== 'pending') return
+    const deadline = Date.parse(active.expires_at)
+    const tick = () => setInviteSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
     tick()
-    const timer = window.setInterval(tick, 250)
+    const timer = window.setInterval(tick, 1000)
     return () => window.clearInterval(timer)
-  }, [active?.id, active?.status, active?.expires_at])
+  }, [active?.status, active?.expires_at])
 
   useEffect(() => {
     if (!prefill) return
-    setCourseId(prefill.courseId); setRecipient(prefill.person); setActiveId(''); setActive(null)
+    setCourseId(prefill.courseId)
+    setRecipient(prefill.person)
     onPrefillHandled?.()
   }, [prefill, onPrefillHandled])
 
   useEffect(() => {
-    if (!online) { setLoading(false); return }
+    if (activeId || !online) { setCoursesLoading(false); return }
     let live = true
-    setLoading(true); setLoadError('')
+    setCoursesLoading(true)
+    setSetupError('')
+    void challengeApi.courses().then(value => { if (live) setCourses(value) })
+      .catch(reason => { if (live) setSetupError(reason instanceof Error ? reason.message : 'Could not load courses.') })
+      .finally(() => { if (live) setCoursesLoading(false) })
+    void challengeApi.blocks().then(value => { if (live) setBlocks(value) })
+      .catch(reason => { if (live) setSetupError(current => current || (reason instanceof Error ? reason.message : 'Could not load blocked requests.')) })
+    return () => { live = false }
+  }, [activeId, learnerId, online, refresh])
+
+  useEffect(() => {
+    if (activeId || !online) { setLoading(false); return }
+    const controller = new AbortController()
+    let pending = false
+    setLoading(true)
+    setLoadError('')
+    const load = async () => {
+      if (pending || document.hidden) return
+      pending = true
+      try {
+        const history = await challengeApi.history(direction, page, controller.signal, historyExpanded ? 50 : 4)
+        if (!controller.signal.aborted) { setRows(history); setLoadError('') }
+      } catch (reason) {
+        if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : 'Could not load challenge history.')
+      } finally {
+        pending = false
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+    void load()
+    const timer = window.setInterval(() => { void load() }, 30_000)
+    document.addEventListener('visibilitychange', load)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', load)
+    }
+  }, [activeId, learnerId, online, direction, page, historyExpanded, refresh])
+
+  useEffect(() => { setDetailError(''); setError(''); setNotice(''); setReportReason('') }, [activeId])
+
+  useEffect(() => {
+    if (!activeId || !online || working || playing) return
+    const status = active?.status
+    const waiting = status === 'pending' || status === 'accepted' && active?.my_submitted
+    const controller = new AbortController()
+    let timer: number | undefined
     const load = async () => {
       try {
-        const [history, available, blocked] = await Promise.allSettled([challengeApi.history(direction, page), challengeApi.courses(), challengeApi.blocks()])
-        if (live) {
-          if (history.status === 'fulfilled') setRows(history.value)
-          if (available.status === 'fulfilled') setCourses(available.value)
-          if (blocked.status === 'fulfilled') setBlocks(blocked.value)
-          const failed = [history, available, blocked].find(item => item.status === 'rejected')
-          setLoadError(failed?.status === 'rejected' ? (failed.reason instanceof Error ? failed.reason.message : 'Some challenge data could not be loaded.') : '')
+        const detail = await challengeApi.get(activeId, controller.signal)
+        if (controller.signal.aborted) return
+        setActive(detail)
+        setDetailError('')
+        if ((detail.results && !active?.results) || (detail.xp_stake?.status === 'released' && active?.xp_stake?.status !== 'released')) coinsChanged()
+        if (detail.status === 'pending' || detail.status === 'accepted' && detail.my_submitted) {
+          timer = window.setTimeout(load, 5000)
         }
-      } catch (reason) { if (live) setLoadError(reason instanceof Error ? reason.message : 'Could not load challenges.') }
-      finally { if (live) setLoading(false) }
+      } catch (reason) {
+        if (controller.signal.aborted) return
+        setDetailError(reason instanceof Error ? reason.message : 'Could not open challenge.')
+        if (waiting) timer = window.setTimeout(load, 5000)
+      }
     }
-    void load()
-    const timer = window.setInterval(() => { void load() }, 15000)
-    return () => { live = false; window.clearInterval(timer) }
-  }, [learnerId, online, direction, page, refresh])
-  useEffect(() => {
-    setBank(null); setBankError('')
-    if (!courseId || !online) { setQuizLoading(false); return }
-    let live = true
-    setQuizLoading(true)
-    void challengeApi.practiceBank(courseId).then(item => { if (live) setBank(item) })
-      .catch(reason => { if (live) setBankError(reason instanceof Error ? reason.message : 'Could not load course practice questions.') })
-      .finally(() => { if (live) setQuizLoading(false) })
-    return () => { live = false }
-  }, [courseId, online, refresh])
-  useEffect(() => {
-    if (!activeId || !online) { setDetailLoading(false); return }
-    let live = true
-    setDetailLoading(true)
-    const load = async () => {
-      try { const detail = await challengeApi.get(activeId); if (live) { setActive(detail); setLoadError(''); if ((detail.results && !active?.results) || (detail.xp_stake?.status === 'released' && active?.xp_stake?.status !== 'released')) coinsChanged() } }
-      catch (reason) { if (live) setLoadError(reason instanceof Error ? reason.message : 'Could not open challenge.') }
-      finally { if (live) setDetailLoading(false) }
-    }
-    void load()
-    const timer = window.setInterval(() => { void load() }, active?.status === 'accepted' ? 1000 : 15000)
-    return () => { live = false; window.clearInterval(timer) }
-  }, [activeId, active?.status, online, premiumAccess, refresh])
+    if (!active || canAnswerChallenge(active) || waiting || detailError) void load()
+    else if (active.results && premiumAccess && !active.review_available) void load()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [activeId, active?.status, active?.my_submitted, online, playing, premiumAccess, refresh, working])
 
-
-  useEffect(() => {
-    if (!openChallengeId) return
-    setActive(null); setActiveId(openChallengeId); setAnswers({}); setQuestionIndex(0); setError('')
-    setRefresh(value => value + 1); onOpenHandled?.()
-  }, [openChallengeId])
-
-  const open = (row: Challenge) => { setActive(row); setActiveId(row.id); setAnswers({}); setQuestionIndex(0); setReportReason(''); setError(''); setNotice('') }
   const act = async (action: () => Promise<void>) => {
     if (working || !online) return
     setWorking(true); setError(''); setNotice('')
@@ -221,38 +244,40 @@ export default function QuizChallenges({ learnerId, online, openChallengeId = ''
   const send = (event: React.FormEvent) => {
     event.preventDefault()
     if (availableXp !== null && availableXp < QUIZ_CHALLENGE_STAKE) { setError(`You need at least ${QUIZ_CHALLENGE_STAKE} available XP to challenge. Study a course to earn more XP.`); return }
-    if (recipient && bank?.available && course) {
+    if (recipient && course) {
       const key = `${course.id}:${recipient.selection_key ?? recipient.selection_token}`
       if (sendRequest.current?.key !== key) sendRequest.current = { key, id: crypto.randomUUID() }
       const requestId = sendRequest.current.id
-      void act(async () => { const created = await challengeApi.create(course.id, recipient.selection_token, requestId); sendRequest.current = null; open(created); setNotice('Answer the questions to send your challenge. Your opponent can accept and answer after that.'); setRecipient(null) })
+      void act(async () => { const created = await challengeApi.create(course.id, recipient.selection_token, requestId); sendRequest.current = null; setActive(created); setRecipient(null); onOpen?.(created.id) })
     }
   }
   const submit = (submittedAnswers: Record<string, QuestionResponse> = answers) => { if (active) void act(async () => { const answeringFirst = !active.my_submitted && (active.status === 'draft' || active.status === 'pending' && active.direction === 'sent'); const updated = await challengeApi.submit(active.id, submittedAnswers); setActive(updated); setAnswers({}); setNotice(answeringFirst ? 'Your answers are in. The challenge is sent; your opponent can accept and answer now.' : updated.status === 'completed' ? 'Challenge complete. Results are ready for both learners.' : 'Your answers have been submitted.'); window.dispatchEvent(new Event('cloudpath:challenge-updated')) }) }
   return <section className="quiz-challenges" aria-label="Quiz Challenges">
 
     {!online && <p className="challenge-message" role="status">Quiz challenges require an internet connection. Your saved lessons remain available offline.</p>}
-    {(error || loadError) && !insufficientXpError && <div className="feature-error" role="alert">{error || loadError}<button className="text-link" onClick={() => setRefresh(value => value + 1)}>Try again</button></div>}
+    {error && !insufficientXpError && <p className="feature-error" role="alert">{error}</p>}
+    {(activeId ? detailError : setupError || loadError) && <div className="feature-error" role="alert">{activeId ? detailError : setupError || loadError}<button className="text-link" onClick={() => setRefresh(value => value + 1)}>Try again</button></div>}
     {showXpGate && !activeId && <aside className="challenge-xp-gate" role="status"><span className="challenge-xp-gate-icon"><Zap size={22}/></span><div className="challenge-xp-gate-copy"><b>Earn XP before your next challenge</b><p>Quick Challenges require <strong>{QUIZ_CHALLENGE_STAKE} available XP</strong>{availableXp !== null ? `; you currently have ${availableXp} XP.` : '.'} Study{course ? ` ${course.name}` : ' a course'}, complete lessons, and pass quizzes to earn more XP.</p></div><button className="button primary" type="button" disabled={!onStudyCourse} onClick={() => onStudyCourse?.(course?.id)}><BookOpen size={16}/>{course ? `Study ${course.name}` : 'Explore courses'}<ArrowRight size={15}/></button></aside>}
     {notice && <p className="challenge-message" role="status">{notice}</p>}
     {activeId ? <>
-      <button className="back-link" disabled={working} onClick={() => { setActiveId(''); setActive(null); setError('') }}><ArrowLeft size={15}/>All challenges</button>
-      {detailLoading ? <p role="status">Loading challenge…</p> : active && <article className="challenge-panel">
+      <button className="back-link" disabled={working} onClick={onClose}><ArrowLeft size={15}/>All challenges</button>
+      {!active && online && !detailError && <p role="status">Loading challenge…</p>}
+      {active && <article className="challenge-panel">
         <ChallengeDetailHeader challenge={active}/>
         <div className="challenge-terms">{active.xp_stake && <span>{active.xp_stake.per_question} XP per question</span>}{active.status !== 'draft' && <span>Deadline: {dateTime(active.expires_at)}</span>}</div>
         <ChallengeCoinResult xpStake={active.xp_stake}/>
-        {active.status === 'pending' && (active.direction === 'received' ? <div className="challenge-actions"><button className="button primary" disabled={working || !online || !active.challenger_submitted} onClick={() => void act(async () => { setActive(await challengeApi.decide(active.id, 'accept')) })}>Accept challenge · {invitationTimeLeft(inviteSecondsLeft)}</button><button className="button subtle-button" disabled={working || !online} onClick={() => void act(async () => { setActive(await challengeApi.decide(active.id, 'decline')) })}>Decline</button></div> : <p className="challenge-message" role="status">{active.my_submitted ? <>Your answers are submitted. {active.opponent.display_name} can accept and answer now. Invite closes in {invitationTimeLeft(inviteSecondsLeft)}.</> : <>Answer your questions to send the challenge to {active.opponent.display_name}.</>}</p>)}
+        {active.status === 'pending' && (active.direction === 'received' ? <div className="challenge-actions"><button className="button primary" disabled={working || !online || !active.challenger_submitted || inviteSecondsLeft === 0} onClick={() => void act(async () => { setActive(await challengeApi.decide(active.id, 'accept')) })}>Accept challenge · {invitationTimeLeft(inviteSecondsLeft)}</button><button className="button subtle-button" disabled={working || !online} onClick={() => void act(async () => { setActive(await challengeApi.decide(active.id, 'decline')) })}>Decline</button></div> : <p className="challenge-message" role="status">{active.my_submitted ? <>Your answers are submitted. {active.opponent.display_name} can accept and answer now. Invite closes in {invitationTimeLeft(inviteSecondsLeft)}.</> : <>Answer your questions to send the challenge to {active.opponent.display_name}.</>}</p>)}
         {active.status === 'declined' && <p className="challenge-message">This invitation was declined. Your answers were not shared with your opponent.</p>}
         {active.status === 'expired' && !active.results && <p className="challenge-message">This invitation expired before your opponent responded. Your answers were not shared.</p>}
         {(active.status === 'accepted' || active.status === 'draft') && active.my_submitted && <p className="challenge-message">Your answers are submitted. Results unlock when both learners finish or the accepted challenge expires.</p>}
-        {canAnswerChallenge(active) && <ChallengePlayPanel key={`${active.id}-${refresh}`} challenge={active} questionIndex={questionIndex} onQuestion={setQuestionIndex} answers={answers} onAnswer={(id, value) => setAnswers(current => ({ ...current, [id]: value }))} onSubmitAnswer={submit} onRetry={() => setRefresh(value => value + 1)} working={working} online={online}/>}
+        {canAnswerChallenge(active) && <ChallengePlayPanel key={active.id} challenge={active} questionIndex={questionIndex} onQuestion={setQuestionIndex} answers={answers} onAnswer={(id, value) => setAnswers(current => ({ ...current, [id]: value }))} onSubmitAnswer={submit} onRetry={() => setRefresh(value => value + 1)} working={working} online={online}/>}
         {active.results && <><div className="challenge-score"><Trophy size={22}/><h2>{active.results.outcome === 'unfinished' ? 'Expired · No winner' : active.results.outcome === 'tie' ? 'It’s a tie' : active.results.outcome === 'won' ? 'You won' : 'Challenge complete · You lost'}</h2><p>You: {active.results.my_score}/{active.question_count} · {active.opponent.display_name}: {active.results.opponent_score}/{active.question_count}</p>{active.results.outcome === 'unfinished' && <small>Both learners did not finish before the deadline. Missing submissions score zero.</small>}</div><>{premiumAccess !== false && active.review_available !== false && !!active.review?.length ? <>
           <h2>Question review</h2>
           {active.review.map(question => <ChallengeQuestionReview key={`${active.id}-${question.id}`} question={question}
             challengeId={active.id} aiEnabled={aiEnabled && online} aiBlockMessage={online ? aiBlockMessage : 'AI explanations require an internet connection.'}
             onAiUsageChanged={onAiUsageChanged}/>)}
         </> : premiumAccess === false ? <p>Question review and AI explanations are included with <a href="/subscribe">Premium</a>.</p>
-          : premiumAccess && !detailLoading ? <p>Question review is unavailable for this challenge.</p> : null}</></>}
+          : premiumAccess ? <p>Question review is unavailable for this challenge.</p> : null}</></>}
         <div className="challenge-safety"><button className="button subtle-button" disabled={working || !online} onClick={() => void act(async () => { await challengeApi.block(active.id, !active.blocked_by_me); setNotice(active.blocked_by_me ? 'Challenge requests unblocked.' : 'Requests blocked and pending invitations declined. Accepted challenges can still be completed.') })}><ShieldBan size={15}/>{active.blocked_by_me ? 'Unblock challenge requests' : 'Block challenge requests'}</button>
           <details><summary>Report abusive challenge</summary><form onSubmit={event => { event.preventDefault(); void act(async () => { await challengeApi.report(active.id, reportReason); setNotice('Report sent to support.'); setReportReason('') }) }}><label className="challenge-form-label">Reason<textarea required minLength={5} maxLength={1000} value={reportReason} onChange={event => setReportReason(event.target.value)}/></label><button className="button subtle-button" disabled={working || !online} type="submit">Send report</button></form></details>
         </div>
@@ -260,17 +285,16 @@ export default function QuizChallenges({ learnerId, online, openChallengeId = ''
     </> : <div className="challenge-overview-grid">
       <section className="challenge-panel challenge-create"><div className="challenge-card-heading"><h2>Choose your opponent</h2><span className="challenge-mode-fact"><BookOpen size={14} aria-hidden="true"/>5 questions</span></div>
         <div className="challenge-setup-fields">
-        {!loading && online && courses.length === 0 && !loadError && <p className="feature-note">Courses you are learning or have completed appear here when published. Start a course to send a challenge.</p>}
-        <ChallengeLearnerCatalog filters={<ChallengeCourseSelector allowAll courses={courses} value={courseId} disabled={loading || working || !online} onChange={id => { setCourseId(id); setRecipient(null) }}/>} courseId={courseId} online={online} disabled={working} selected={recipient} onSelect={setRecipient} onCourseSelect={(id, person) => { setCourseId(id); setRecipient(person) }}/>
-        {loading || quizLoading ? <p className="challenge-loading" role="status">Loading course practice questions…</p> : !course ? null : bankError ? <p className="feature-error" role="alert">{bankError}</p> : !bank?.available ? <p className="feature-note">This course does not have five eligible published practice questions yet.</p> : null}
+        {!coursesLoading && online && courses.length === 0 && !setupError && <p className="feature-note">Courses you are learning or have completed appear here when published. Start a course to send a challenge.</p>}
+        <ChallengeLearnerCatalog filters={<ChallengeCourseSelector allowAll courses={courses} value={courseId} disabled={coursesLoading || working || !online} onChange={id => { setCourseId(id); setRecipient(null) }}/>} courseId={courseId} online={online} disabled={working} selected={recipient} onSelect={setRecipient} onCourseSelect={(id, person) => { setCourseId(id); setRecipient(person) }}/>
         </div>
-        <form onSubmit={send} className={`challenge-compose${recipient ? ' is-ready' : ' is-idle'}`}><span className="challenge-entry-meta"><Zap size={15} aria-hidden="true"/><span><b>{QUIZ_CHALLENGE_STAKE} XP reservation</b><small>5 XP per question</small></span></span>{recipient && <button className="button primary" disabled={loading || quizLoading || working || !online || !course || !bank?.available || availableXp !== null && availableXp < QUIZ_CHALLENGE_STAKE} type="submit"><Send size={15}/>{working ? 'Sending…' : 'Send challenge'}</button>}</form>
+        <form onSubmit={send} className={`challenge-compose${recipient ? ' is-ready' : ' is-idle'}`}><span className="challenge-entry-meta"><Zap size={15} aria-hidden="true"/><span><b>{QUIZ_CHALLENGE_STAKE} XP reservation</b><small>5 XP per question</small></span></span>{recipient && <button className="button primary" disabled={working || !online || !course || showXpGate} type="submit"><ArrowRight size={15}/>{working ? 'Preparing questions…' : 'Start challenge'}</button>}</form>
       </section>
       <section className="challenge-panel challenge-history-panel" aria-labelledby="challenge-history-heading">
         <div className="challenge-history-toolbar"><h2 id="challenge-history-heading">Challenge history</h2><div className="challenge-history-tools"><div className="challenge-tabs" role="group" aria-label="Challenge history filter">{['all', 'sent', 'received'].map(value => <button type="button" key={value} aria-pressed={direction === value} className={direction === value ? 'selected' : ''} onClick={() => { setDirection(value); setPage(0); setHistoryExpanded(false) }}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></div></div>
         {loading && rows.length === 0 && <div className="challenge-history-skeleton" role="status"><span className="sr-only">Loading challenge history…</span><i/><i/><i/></div>}
         {!loading && rows.length === 0 && <div className="challenge-empty-state" role="status"><span className="challenge-empty-icon" aria-hidden="true"><History size={19}/></span><h3>{!online ? 'Your history is offline' : loadError ? 'Couldn’t load history' : `No ${direction === 'all' ? '' : `${direction} `}challenges yet`}</h3>{(!online || loadError || direction === 'all') && <p>{!online ? 'Connect to see your past challenges.' : loadError ? 'Try again using the link above.' : 'Your sent and received challenges will appear here.'}</p>}</div>}
-        <div className="challenge-history">{(historyExpanded ? rows : rows.slice(0, 3)).map(row => <motion.button type="button" layout whileHover={{ x: 3 }} whileTap={{ scale: .99 }} key={row.id} onClick={() => open(row)}><span className="adv-duel-avatar" aria-hidden="true">{row.opponent.display_name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span><span className="challenge-history-copy"><b>{row.opponent.display_name}</b><small>{row.course_name}</small><small>{row.direction === 'sent' ? 'Sent' : 'Received'} · {dateTime(row.created_at)}</small><span className={`challenge-status ${row.status}`}>{statusLabel(row)}</span></span><span className="adv-duel-history-score">{row.results ? `${row.results.my_score} : ${row.results.opponent_score}` : <ArrowRight size={17}/>}</span></motion.button>)}</div>{!historyExpanded && rows.length > 3 && <button type="button" className="challenge-history-more" onClick={() => setHistoryExpanded(true)}>See more challenges<ArrowRight size={15}/></button>}{historyExpanded && <button type="button" className="challenge-history-more" onClick={() => { setHistoryExpanded(false); setPage(0) }}>Show less</button>}{historyExpanded && (page > 0 || rows.length >= 50) && <div className="challenge-actions"><button className="button subtle-button" disabled={page === 0 || loading} onClick={() => setPage(value => value - 1)}>Previous</button><span>Page {page + 1}</span><button className="button subtle-button" disabled={rows.length < 50 || loading} onClick={() => setPage(value => value + 1)}>Next</button></div>}
+        <div className="challenge-history">{(historyExpanded ? rows : rows.slice(0, 3)).map(row => <button type="button" key={row.id} onClick={() => onOpen?.(row.id)}><span className="adv-duel-avatar" aria-hidden="true">{row.opponent.display_name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span><span className="challenge-history-copy"><b>{row.opponent.display_name}</b><small>{row.course_name}</small><small>{row.direction === 'sent' ? 'Sent' : 'Received'} · {dateTime(row.created_at)}</small><span className={`challenge-status ${row.status}`}>{statusLabel(row)}</span></span><span className="adv-duel-history-score">{row.results ? `${row.results.my_score} : ${row.results.opponent_score}` : <ArrowRight size={17}/>}</span></button>)}</div>{!historyExpanded && rows.length > 3 && <button type="button" className="challenge-history-more" onClick={() => setHistoryExpanded(true)}>See more challenges<ArrowRight size={15}/></button>}{historyExpanded && <button type="button" className="challenge-history-more" onClick={() => { setHistoryExpanded(false); setPage(0) }}>Show less</button>}{historyExpanded && (page > 0 || rows.length >= 50) && <div className="challenge-actions"><button className="button subtle-button" disabled={page === 0 || loading} onClick={() => setPage(value => value - 1)}>Previous</button><span>Page {page + 1}</span><button className="button subtle-button" disabled={rows.length < 50 || loading} onClick={() => setPage(value => value + 1)}>Next</button></div>}
       </section>
       {blocks.length > 0 && <details className="challenge-panel"><summary>Blocked challenge requests ({blocks.length})</summary>{blocks.map(person => <div className="challenge-block" key={person.challenge_id}><span>{person.display_name}{person.match_label ? ` · ${person.course_name} · Course label ${person.match_label}` : ''}</span><button className="button subtle-button" disabled={working || !online} onClick={() => void act(async () => { await challengeApi.block(person.challenge_id, false); setNotice('Challenge requests unblocked.') })}>Unblock</button></div>)}</details>}
     </div>}

@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from app import models as m
 from app.api.routes import quiz_challenges as routes
@@ -55,6 +55,28 @@ def seed_bank(db_factory):
 @pytest.fixture
 def bank(db_factory):
     return seed_bank(db_factory)
+
+
+def test_challenge_question_bank_samples_in_batches(db_factory, bank):
+    _, bank_id = bank
+    with db_factory() as db:
+        statements = []
+
+        def record(_conn, _cursor, statement, _parameters, _context, _many):
+            statements.append(statement)
+
+        event.listen(db.bind, 'before_cursor_execute', record)
+        try:
+            sampled_bank, questions = service.course_bank(db, COURSE, sample_size=5)
+        finally:
+            event.remove(db.bind, 'before_cursor_execute', record)
+
+        assert sampled_bank.id == bank_id
+        assert len({question['id'] for question in questions}) == 5
+        assert all(question['prompt'] != 'Question 10' for question in questions)
+        assert sum('FROM exam_question_options' in statement for statement in statements) == 1
+        assert len(statements) <= 8
+
 
 def request_for(db, actor, target, quiz_id, count=5, course_id=COURSE):
     options = service.search(db, actor, course_id, target.display_name)

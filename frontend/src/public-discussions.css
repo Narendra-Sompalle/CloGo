@@ -1,4 +1,4 @@
-.public-discuss-view{max-width:none;padding:48px clamp(22px,5vw,76px) 72px}
+:is(.public-discuss-view,.public-leaderboard-view,.public-certification-view){max-width:none;padding:48px clamp(22px,5vw,76px) 72px}
 .public-discuss-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:28px}
 .public-discuss-heading h1{margin:8px 0 4px;font-size:clamp(30px,3vw,40px);letter-spacing:-1px;color:#111}
 .public-discuss-view .public-view-lead{color:#555;font-size:16px}

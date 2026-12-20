@@ -11,7 +11,6 @@
   max-width: 1480px;
   margin-inline: auto;
 }
-.adventure-app .adv-page-community { max-width: 1640px; }
 .adventure-app .adv-page-community .discussions { width: 100%; max-width: none; }
 .adventure-app .discussions .adv-page-intro { margin-bottom: 20px; }
 .adventure-app .discussions .discussion-search { gap: 12px; margin-bottom: 12px; }

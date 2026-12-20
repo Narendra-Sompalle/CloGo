@@ -283,7 +283,7 @@ export default function AdventureShell({
             </div>
           )}
           <motion.div
-            className={`adv-page${screen === 'catalog' ? ' adv-page-catalog' : ''}${screen === 'mock-test' ? ' adv-page-practice' : ''}${screen === 'challenges' || screen === 'active-users' ? ' adv-page-challenges' : ''}${screen === 'discussions' ? ' adv-page-community' : ''}${screen === 'leaderboard' ? ' adv-page-leaderboard' : ''}`}
+            className={`adv-page${screen === 'catalog' ? ' adv-page-catalog' : ''}${screen === 'mock-test' ? ' adv-page-practice' : ''}${screen === 'challenges' || screen === 'active-users' ? ' adv-page-challenges' : ''}${screen === 'discussions' ? ' adv-page-community' : ''}${screen === 'leaderboard' ? ' adv-page-leaderboard' : ''}${screen === 'certification-paths' ? ' adv-page-certifications' : ''}`}
             key={screen === 'active-users' ? 'challenges' : screen}
             initial={reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}

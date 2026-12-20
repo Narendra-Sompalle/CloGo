@@ -1,5 +1,6 @@
 import logging
 import uuid
+from collections import defaultdict
 from datetime import datetime, timezone
 from itertools import islice, zip_longest
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -61,7 +62,19 @@ def quiz_detail(quiz_id: uuid.UUID, db: Session = Depends(get_db)):
     return _quiz_detail(db, quiz, qs)
 
 
+def _options_by_question(db, questions):
+    options = defaultdict(list)
+    if questions:
+        for option in db.scalars(
+            select(m.QuestionOption).where(m.QuestionOption.question_id.in_([question.id for question in questions]))
+            .order_by(m.QuestionOption.question_id, m.QuestionOption.position)
+        ):
+            options[option.question_id].append(option)
+    return options
+
+
 def _quiz_detail(db, quiz, questions, title=None):
+    options = _options_by_question(db, questions)
     return {
         "id": quiz.id,
         "topic_id": quiz.topic_id,
@@ -76,11 +89,7 @@ def _quiz_detail(db, quiz, questions, title=None):
                 "prompt": q.prompt,
                 "concept": q.concept,
                 "position": q.position,
-                "options": db.scalars(
-                    select(m.QuestionOption)
-                    .where(m.QuestionOption.question_id == q.id)
-                    .order_by(m.QuestionOption.position)
-                ).all(),
+                "options": options[q.id],
             }
             for q in questions
         ],
@@ -209,11 +218,9 @@ def submit_attempt(
     db.flush()
     review = []
     counts = {}
+    options = _options_by_question(db, questions)
     for q in questions:
-        opts = db.scalars(
-            select(m.QuestionOption).where(m.QuestionOption.question_id == q.id)
-            .order_by(m.QuestionOption.position)
-        ).all()
+        opts = options[q.id]
         selected = supplied[q.id]
         option = next((o for o in opts if o.id == selected), None)
         if not option:

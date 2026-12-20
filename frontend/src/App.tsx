@@ -20,7 +20,7 @@ import CourseCompletionScreen from './CourseCompletionScreen'
 import CourseImage from './CourseImage'
 import SectionRewardCelebration, { earnedSectionReward, type SectionReward } from './SectionRewardCelebration'
 import { courseProgress, earnedCertificate, hasCourseProgress, requiredLessonsComplete } from './courseCompletion'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Award, BookOpen, BrainCircuit, Check, CheckCircle2, ChevronRight, Clock3, Cloud, Database, ListChecks, Map, Search, ShieldCheck, X } from 'lucide-react'
 import { examDraftKey, getCatalog, getCourseCertificates, getLearnerProgress, getTopic, topicStatus, certificateFromFinalExam, recoverCompletedCourseCertificates } from './service'
 import { api, ApiError, isAiUsageSummary, type AccountUser, type AiUsageSummary, type ApiRecord, type CertificationRecommendation } from './api'
@@ -42,9 +42,7 @@ import LevelRewardCelebration from './LevelRewardCelebration'
 import { useApiConnection } from './apiConnection'
 import type { ChallengePerson } from './challengeApi'
 import LearnerFeatures from './LearnerFeatures'
-import AdminArea from './AdminArea'
 import PremiumSubscription from './PremiumSubscription'
-import PremiumAssessmentHistory from './PremiumAssessmentHistory'
 import { premiumReturnLink } from './assessmentReview'
 import OfflineLessons, { DeviceLessonLibrary } from './OfflineLessons'
 import PublicLanding from './PublicLanding'
@@ -53,13 +51,19 @@ import { clearOfflineLessons, listOfflineLessons, markOfflineLessonsStale, refre
 import { conceptForTopic, conceptIsMastered, conceptIsUnlocked, conceptTopicIds, topicIsRead } from './topicAccess'
 import { canonicalPublicCoursePath, isLearningRoute, learningPageIsUnlocked, learningUrl, PUBLIC_COURSES_PATH, publicCourseId, resolveLearningPage, studyContinuation, topicPage, type LearningPage } from './courseRoutes'
 
+const AdminArea = lazy(() => import('./AdminArea'))
+const PremiumAssessmentHistory = lazy(() => import('./PremiumAssessmentHistory'))
+
 const screenPaths: Partial<Record<Screen, string>> = {
   dashboard: '/', challenges: '/quiz-challenges',
   'active-users': '/active-users', leaderboard: '/leaderboard', discussions: '/discussions',
   'mock-test': '/practice-arena', 'certification-paths': '/certifications',
   profile: '/profile', settings: '/settings',
 }
+const challengeDetailRoute = /^\/(quiz-challenges|active-users)\/([\da-f-]{36})\/?$/i
 const screenForPath = (path: string): Screen | null => {
+  const challenge = challengeDetailRoute.exec(path)
+  if (challenge) return challenge[1] === 'active-users' ? 'active-users' : 'challenges'
   if (/^\/discussions(?:\/[^/]+)?\/?$/.test(path)) return 'discussions'
   if (path === '/explore-tracks' || path === PUBLIC_COURSES_PATH) return 'dashboard'
   return Object.entries(screenPaths).find(([, route]) => route === path)?.[0] as Screen | undefined ?? null
@@ -280,7 +284,7 @@ function App() {
   useEffect(() => setSectionReward(null), [route])
   const [dashboardData, setDashboardData] = useState<any>(null)
   const [dashboardError, setDashboardError] = useState('')
-  const [challengeOpenId, setChallengeOpenId] = useState('')
+  const challengeOpenId = challengeDetailRoute.exec(route)?.[2] ?? ''
   const [aiUsage, setAiUsage] = useState<AiUsageSummary | null>(null)
   const [aiUsageError, setAiUsageError] = useState('')
   const aiUsageRequest = useRef(0)
@@ -540,7 +544,7 @@ function App() {
     let live = true
     let refreshing = false
     const heartbeat = async () => {
-      if (!live || refreshing) return
+      if (!live || refreshing || document.hidden) return
       refreshing = true
       try { await activeDuelApi.presence() }
       catch { /* The next heartbeat or notification connection can retry. */ }
@@ -892,6 +896,15 @@ function App() {
     else pageScrollRegion.current?.scrollTo({ top: 0 })
   }
 
+  const openChallenge = (id: string, activeDuel = false) => {
+    if (examLocation.current) return
+    const destination = activeDuel ? 'active-users' : 'challenges'
+    setChatOpen(false)
+    setChallengePrefill(null)
+    setScreen(destination)
+    navigate(`${screenPaths[destination]}/${encodeURIComponent(id)}`)
+  }
+
   const openLearnerProfile = (key: string, isMe = false) => { if (isMe) { nav('profile'); return }; setChatOpen(false); setScreen('learner-profile'); navigate(`/learners/${encodeURIComponent(key)}`) }
   const continueWithAccount = (user: AccountUser) => { sessionRestore.current?.abort(); setAuthReady(true); setSignedOutView('auto'); setScreen('dashboard'); try { localStorage.removeItem('cloudpath-pending-logout') } catch { /* The server session still identifies the signed-in account. */ } setAccount(user); setError(''); if (user.is_admin) { navigate('/admin'); setLoading(false) } else { const routedScreen = screenForPath(route); const target = learningRoute || previewCourseId || routedScreen || learnerProfileRoute || ['/subscribe', '/test-history'].includes(route) ? route : '/'; navigate(target); if (routedScreen) setScreen(routedScreen); if (learnerProfileRoute) setScreen('learner-profile'); void reload(user) } }
   const refreshDeviceLessons = async () => {
@@ -907,7 +920,7 @@ function App() {
     // Published lesson copies remain on the device. Only authenticated state is cleared.
     setAccount(null); setLearnerId(''); setProgress(null); setCatalog([])
     setCourseCertificates([]); setExternalCertifications([]); setCredentialRecommendations([]); setDashboardData(null)
-    setScreen('dashboard'); setChallengeOpenId(''); setChatOpen(false); setChatPrompt(null); setAiUsage(null); setAiUsageError(''); setError('')
+    setScreen('dashboard'); setChallengePrefill(null); setChatOpen(false); setChatPrompt(null); setAiUsage(null); setAiUsageError(''); setError('')
     setSignedOutView('auto'); setAuthReady(true); setLoading(false)
   }
   const signOut = async () => { try { localStorage.setItem('cloudpath-pending-logout', 'true') } catch { /* Authentication still clears if browser storage is unavailable. */ } navigate('/'); clearAccount(); try { await api.logout(); localStorage.removeItem('cloudpath-pending-logout') } catch { /* The next launch retries server sign-out before restoring this session. */ } }
@@ -930,7 +943,7 @@ function App() {
   if (authReady && route === '/admin') {
     if (!account) return <LoginScreen onContinue={continueWithAccount} offlineLessonCount={offlineLessonCount} onOpenOffline={() => setSignedOutView('offline')}/>
     if (!account.is_admin) { navigate('/'); return <AppLoadingScreen message="Returning to your learning space…" /> }
-    return <AdminArea user={account} onLogout={() => void signOut()} onLearner={() => nav('dashboard')}/>
+    return <Suspense fallback={<AppLoadingScreen message="Opening admin tools…" />}><AdminArea user={account} onLogout={() => void signOut()} onLearner={() => nav('dashboard')}/></Suspense>
   }
   if (!account) {
     const isPublicDiscussion = Boolean(discussionRoute) || route === '/discuss'
@@ -968,7 +981,7 @@ function App() {
     />
   }
   if (route === '/subscribe') return <PremiumSubscription onBack={() => { navigate('/'); setScreen('dashboard') }} returnToReview={premiumReturnLink()} onSubscriptionChanged={refreshSubscriptionAccess}/>
-  if (route === '/test-history') return <PremiumAssessmentHistory premiumAccess={premiumAccess} reviewTokensRemaining={aiUsage?.review_tokens_remaining} onBack={() => nav('mock-test')} onUsageChanged={() => { void refreshAiUsage(account.learner_id) }}/>
+  if (route === '/test-history') return <Suspense fallback={<AppLoadingScreen message="Opening exam history…" />}><PremiumAssessmentHistory premiumAccess={premiumAccess} reviewTokensRemaining={aiUsage?.review_tokens_remaining} onBack={() => nav('mock-test')} onUsageChanged={() => { void refreshAiUsage(account.learner_id) }}/></Suspense>
   const needsLearningData = screen === 'dashboard' || screen === 'profile' || learningRoute
   const avatarAiEnabled = premiumActive && online && aiUsage?.avatar_ai_enabled === true
   const avatarAiMessage = premiumAccess === undefined ? 'Checking cartoon generation access…'
@@ -983,7 +996,7 @@ function App() {
   return <AdventureProvider key={account.id} online={online} streak={dashboardData?.weekly_streak?.current_streak_days ?? 0}>
     <CartoonProvider learnerId={account.learner_id} premiumActive={premiumAccess} generationsRemaining={aiUsage?.avatar_generations_remaining} aiEnabled={avatarAiEnabled} aiBlockMessage={avatarAiMessage} onAiUsageChanged={() => { void refreshAiUsage(account.learner_id) }}>
     <AdventureShell scrollRegion={pageScrollRegion} screen={screen} examFocused={examFocused} premiumAccess={premiumAccess} weeklyStreak={dashboardData?.weekly_streak ?? null} streakError={dashboardError} onRefreshStreak={() => loadDashboard(account.learner_id, pathId)} reading={isReadingScreen || screen === 'offline' && !!offlineReadingTopic} name={displayName} catalog={catalog} pathId={path?.id ?? pathId} onNavigate={nav} onOpenSubscription={() => navigate('/subscribe')} onLogout={() => void signOut()} online={online}
-      notifications={<ChallengeNotifications key={account.learner_id} learnerId={account.learner_id} online={online} onProfile={openLearnerProfile} onOpen={(id, activeDuel) => { nav(activeDuel ? 'active-users' : 'challenges'); setChallengeOpenId(id) }}/> }>
+      notifications={<ChallengeNotifications key={account.learner_id} learnerId={account.learner_id} online={online} onProfile={openLearnerProfile} onOpen={openChallenge}/> }>
         {needsLearningData && !progress && <section>
           <PageIntro compact eyebrow="" title={screen === 'dashboard' ? 'Courses' : screen === 'profile' ? 'Your profile' : 'Course'} />
           {error ? <div className="empty-state" role="alert">
@@ -1053,9 +1066,9 @@ function App() {
         {screen === 'leaderboard' && <CoinLeaderboard online={online} onProfile={openLearnerProfile} onChallenge={(courseId, person) => { setChallengePrefill({ courseId, person }); nav('challenges') }}/>}
         {screen === 'discussions' && <Discussions key={account.learner_id} online={online} questionId={discussionRoute?.[1] ?? ''} onNavigate={id => navigate(id ? `/discussions/${encodeURIComponent(id)}` : '/discussions')}/>}
         {(screen === 'challenges' || screen === 'active-users') && <ChallengesSection screen={screen} onNavigate={nav}>
-          {screen === 'challenges' && <QuizChallenges prefill={challengePrefill} onPrefillHandled={() => setChallengePrefill(null)} learnerId={account.learner_id} online={online} openChallengeId={challengeOpenId} onOpenHandled={() => setChallengeOpenId('')} premiumAccess={premiumAccess} aiEnabled={premiumActive && aiUsage?.review_ai_enabled === true}
+          {screen === 'challenges' && <QuizChallenges prefill={challengePrefill} onPrefillHandled={() => setChallengePrefill(null)} learnerId={account.learner_id} online={online} openChallengeId={challengeOpenId} onOpen={openChallenge} onClose={() => nav('challenges')} premiumAccess={premiumAccess} aiEnabled={premiumActive && aiUsage?.review_ai_enabled === true}
             aiBlockMessage={aiUsage?.review_tokens_remaining === 0 ? 'Your daily AI explanation allowance is used.' : 'AI explanations are temporarily unavailable.'} onAiUsageChanged={() => { void refreshAiUsage(account.learner_id) }} onStudyCourse={courseId => courseId ? choosePath(courseId) : nav('catalog')}/>}
-          {screen === 'active-users' && <ActiveUsers learnerId={account.learner_id} online={online} openChallengeId={challengeOpenId} onOpenHandled={() => setChallengeOpenId('')} onStudyCourse={choosePath}/>}
+          {screen === 'active-users' && <ActiveUsers learnerId={account.learner_id} online={online} openChallengeId={challengeOpenId} onOpen={id => openChallenge(id, true)} onClose={() => nav('active-users')} onStudyCourse={choosePath}/>}
         </ChallengesSection>}
 
     {!examFocused && <LevelRewardCelebration learnerId={account.learner_id} online={online}/>}
@@ -1319,7 +1332,10 @@ function CertificationPaths({ certifications, courses, onCoursePath, courseActio
     {view === 'credentials' ? <CredentialDirectory provider={selectedProvider} courses={courses} onCoursePath={onCoursePath} courseActionLabel={courseActionLabel}/> : <>
       {providerJourneysAll.length > 0 && <div className="roadmap-role-heading">
         <h2>Choose a roadmap</h2>
-        <label className="search-field"><Search size={16} aria-hidden="true"/><input type="search" aria-label="Search roadmaps" placeholder="Search roles or exam codes…" value={journeySearch} onChange={event => setJourneySearch(event.target.value)}/></label>
+        <label className="search-field roadmap-search">
+          <Search size={19} aria-hidden="true"/>
+          <input type="search" aria-label="Search roadmaps" placeholder="Search roles or exam codes…" value={journeySearch} onChange={event => setJourneySearch(event.target.value)}/>
+        </label>
       </div>}
       {!journeys.length ? <div className="cert-path-empty" role="status"><h3>{normalizedJourneySearch ? 'No matching roadmaps' : `No ${selectedProvider} roadmaps yet`}</h3>{normalizedJourneySearch && <p>Try another role, exam code, or certification name.</p>}</div> : <>
       <div className="roadmap-goal-picker" role="group" aria-label="Choose your certification goal">{journeys.map(journey => <button key={journey.id} className={selectedJourney?.id === journey.id ? 'active' : ''} aria-pressed={selectedJourney?.id === journey.id} onClick={() => { setSelectedJourneyId(journey.id); setActiveStepIndex(0) }}><span className="goal-picker-icon"><CredentialLogo journey={journey} exam={journey.steps[0].exam} name={journey.steps[0].name}/></span><span className="goal-picker-text"><b>{journey.role}</b>{journey.steps[0].exam && <small>{journey.steps[0].exam}</small>}</span><span className="goal-picker-check">{selectedJourney?.id === journey.id ? <Check size={14}/> : <ChevronRight size={14}/>}</span></button>)}</div>

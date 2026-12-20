@@ -44,7 +44,8 @@ setup.
    | --- | --- |
    | `DATABASE_URL` | Private Supabase PostgreSQL connection string |
    | `MIGRATION_DATABASE_URL` | Optional owner connection if different from the runtime role |
-   | `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW` | Per-process PostgreSQL pool and burst limits. Defaults are 5 and 10. |
+   | `WEB_CONCURRENCY` | API workers. The Docker image defaults to 1. |
+   | `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW` | The Docker image defaults to 5 connections per worker, with 0 overflow. |
    | `DATABASE_POOL_TIMEOUT_SECONDS` | Maximum wait for a connection. Defaults to 10 seconds. |
    | `OAUTH_FRONTEND_URL` | `https://your-service.onrender.com` |
    | `OAUTH_CALLBACK_BASE_URL` | Same public HTTPS origin |
@@ -55,6 +56,13 @@ setup.
    | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Values from the production Google Web OAuth client |
    | `SMTP_HOST`, `SMTP_PORT` | `smtp.gmail.com`, `587` |
    | `SMTP_USERNAME`, `SMTP_FROM_EMAIL`, `SMTP_APP_PASSWORD` | Production Gmail sender and a new Gmail app password |
+
+   The image defaults target small instances. In a local PostgreSQL test of
+   100 simultaneous Quick Challenge starts on one API core, five connections
+   reduced p95 response time from 2.53 seconds to 1.97 seconds. Both
+   configurations completed all 100 requests. Hosting environment variables
+   override the image defaults. Check old overrides and measure latency with
+   your staging database before increasing the pool or worker count.
 
 5. In Google Auth Platform, register the exact redirect URI
    `https://your-service.onrender.com/api/v1/auth/oauth/google/callback`.

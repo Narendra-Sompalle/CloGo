@@ -7,6 +7,7 @@ RUN npm run build
 
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 WEB_DIST_DIR=/opt/cloudpath-web
+ENV WEB_CONCURRENCY=1 DATABASE_POOL_SIZE=5 DATABASE_MAX_OVERFLOW=0
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libcairo2 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 COPY backend/ ./

@@ -2,9 +2,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import event
 
 from app import models as m
 from app.api.routes.practice_tests import (
+    get_exam_question_bank,
     list_exams,
     start_practice_test,
     submit_practice_test,
@@ -112,6 +114,27 @@ def seed_practice_bank(db_factory):
                 questions.append((question.id, correct_id, wrong_id, topic.id))
         db.commit()
         return learner.id, path.id, exam.id, question_set.id, questions
+
+
+def test_exam_question_bank_batches_options_and_counts_without_loading_all_questions(db_factory):
+    _, _, exam_id, _, questions = seed_practice_bank(db_factory)
+    with db_factory() as db:
+        statements = []
+
+        def record(_conn, _cursor, statement, _parameters, _context, _many):
+            statements.append(statement)
+
+        event.listen(db.bind, 'before_cursor_execute', record)
+        try:
+            page = get_exam_question_bank(exam_id, limit=5, offset=5, db=db)
+        finally:
+            event.remove(db.bind, 'before_cursor_execute', record)
+
+    assert page['pagination']['total'] == 20
+    assert [item['id'] for item in page['items']] == [row[0] for row in questions[5:10]]
+    assert [[option['position'] for option in item['options']] for item in page['items']] == [[0, 1]] * 5
+    assert all('is_correct' not in option for item in page['items'] for option in item['options'])
+    assert len(statements) == 5
 
 
 def test_exam_catalog_and_exam_mode_start_hide_correct_answers(db_factory):

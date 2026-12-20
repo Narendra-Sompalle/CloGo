@@ -1230,9 +1230,10 @@ body:has(> #root > :is(.adventure-app, .public-site)) {
 }
 
 .adventure-app > .adv-main:has(.active-duel-view.is-fullscreen) { overflow: hidden; }
-.adventure-app:not(.adv-exam-focused) > .adv-main:has(> :is(.adv-page-leaderboard, .adv-page-challenges, .adv-page-practice)) {
+.adventure-app:not(.adv-exam-focused) > .adv-main:has(> .adv-page-practice) {
   padding-bottom: 24px;
 }
+.adventure-app :is(.adv-page-community, .adv-page-challenges, .adv-page-leaderboard, .adv-page-certifications) { max-width: 1640px; }
 .adventure-app .adv-page-intro:not(.is-compact) {
   gap: 20px;
   margin-bottom: 18px;

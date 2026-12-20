@@ -1334,6 +1334,7 @@
 
 /* Admin console layout: one steady navigation rail and a readable content canvas. */
 .admin-shell {
+  display: flex;
   min-height: 100vh;
   align-items: stretch;
   background: #f3f2f8;
@@ -1343,6 +1344,7 @@
   position: sticky;
   top: 0;
   width: 252px;
+  flex: none;
   height: 100vh;
   box-sizing: border-box;
   padding: 25px 16px 18px;

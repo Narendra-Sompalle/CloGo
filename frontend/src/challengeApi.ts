@@ -9,7 +9,6 @@ export type ChallengeCourse = { id: string; name: string; my_match_label: string
 export type ChallengeBlock = { challenge_id: string; display_name: string; match_label: string | null; course_name: string }
 export type ChallengeNotification = { id: string; challenge_id: string | null; profile_key?: string | null; active_duel?: boolean; kind: 'invitation' | 'results' | 'follow_request' | 'follow_accepted'; title: string; opponent_name: string; challenge_status: string; course_name: string; created_at: string; read_at: string | null }
 export type NotificationInbox = { unread_count: number; items: ChallengeNotification[]; total_count: number; next_offset: number | null; read_watermark: string | null; observed_at?: string }
-export type ChallengeBank = { available: boolean; eligible_question_count: number; question_count: 5 }
 export type ChallengeQuestion = { id: string; prompt: string; options: { id: string; text: string }[]; question_type?: string; question_html?: string; instructions?: string; note?: string; content?: Record<string, unknown> }
 export type ChallengeReview = ChallengeQuestion & { correct_response?: QuestionResponse; explanation?: string; my_answer: QuestionResponse | null; opponent_answer?: QuestionResponse | null; is_correct: boolean; xp_change?: number }
 export type Challenge = {
@@ -41,9 +40,8 @@ export const challengeApi = {
   readAllNotifications: () => notificationWrite(`${base}/notifications/read-all`),
   readNotification: (id: string) => notificationWrite(`${base}/notifications/${encodeURIComponent(id)}/read`),
   explain: (id: string, questionId: string, onEvent: (event: AiStreamEvent) => void, signal?: AbortSignal) => streamPost(`${base}/${encodeURIComponent(id)}/questions/${encodeURIComponent(questionId)}/explain`, undefined, onEvent, signal),
-  practiceBank: (courseId: string) => apiRequest<ChallengeBank>(`${base}/practice-bank?course_id=${encodeURIComponent(courseId)}`),
-  history: (direction: string, page: number) => apiRequest<Challenge[]>(`${base}?direction=${direction}&limit=50&offset=${page * 50}`),
-  get: (id: string) => apiRequest<Challenge>(`${base}/${encodeURIComponent(id)}`),
+  history: (direction: string, page: number, signal?: AbortSignal, limit = 50) => apiRequest<Challenge[]>(`${base}?direction=${direction}&limit=${limit}&offset=${page * limit}`, { signal }),
+  get: (id: string, signal?: AbortSignal) => apiRequest<Challenge>(`${base}/${encodeURIComponent(id)}`, { signal }),
   create: (course_id: string, recipient_token: string, requestId?: string) => apiRequest<Challenge>(base, body('POST', { course_id, recipient_token, question_count: 5, ...(requestId ? { request_id: requestId } : {}) })),
   decide: (id: string, decision: 'accept' | 'decline') => apiRequest<Challenge>(`${base}/${encodeURIComponent(id)}/decision`, body('POST', { decision })),
   submit: (id: string, answers: Record<string, QuestionResponse>) => apiRequest<Challenge>(`${base}/${encodeURIComponent(id)}/submit`, body('POST', { answers: Object.entries(answers).map(([question_id, response]) => ({ question_id, response })) })),

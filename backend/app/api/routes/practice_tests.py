@@ -19,7 +19,7 @@ from app.services.exam_sessions import lock_exam_session, save_exam_checkpoint, 
 from app.services.course_preview import guest_network_key
 from app.services.guest_browser import guest_browser_key
 from app.services.subscriptions import premium_expiry, require_premium
-from app.services.practice_bank import _questions_for_set, _published_sets_for_exam, _valid_question_options, _valid_yes_no_question, _valid_structured_question
+from app.services.practice_bank import _questions_for_set, _published_sets_for_exam
 from app.schemas.practice_tests import (
     ExamResponse,
     PracticeTestAnswerResult,
@@ -141,13 +141,11 @@ def get_exam_question_bank(
         m.ExamQuestion.question_set_id == question_set.id,
         m.ExamQuestion.status == "published",
     )
-    total = len(db.scalars(base).all())
-    questions = db.scalars(base.order_by(m.ExamQuestion.position).limit(limit).offset(offset)).all()
+    total = db.scalar(base.with_only_columns(func.count(m.ExamQuestion.id)))
+    questions = db.scalars(base.options(selectinload(m.ExamQuestion.options))
+        .order_by(m.ExamQuestion.position).limit(limit).offset(offset)).all()
     items = []
     for question in questions:
-        options = db.scalars(select(m.ExamQuestionOption).where(
-            m.ExamQuestionOption.question_id == question.id
-        ).order_by(m.ExamQuestionOption.position)).all()
         items.append({
             "id": question.id,
             "position": question.position,
@@ -158,7 +156,7 @@ def get_exam_question_bank(
             "concept": question.concept,
             "difficulty": question.difficulty,
             "content": public_question({"content": question.content_json or {}}, redact_answer_metadata=True)["content"],
-            "options": [{"id": option.id, "label": option.option_text, "choice_label": chr(ord("A") + option.position), "position": option.position} for option in options],
+            "options": [{"id": option.id, "label": option.option_text, "choice_label": chr(ord("A") + option.position), "position": option.position} for option in question.options],
             "source": {"document": question.source_document, "page": question.source_page, "question_number": question.source_question_number},
         })
     return {"exam_id": exam_id, "question_set_id": question_set.id, "version": question_set.version,

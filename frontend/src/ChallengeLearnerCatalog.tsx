@@ -5,6 +5,8 @@ import { challengeApi, QUIZ_CHALLENGE_STAKE, type ActiveChallengeUsers, type Cha
 import { activeDuelApi } from './activeDuelApi'
 import LearnerAvatar from './LearnerAvatar'
 
+const LEARNER_PAGE_SIZE = 24
+
 export default function ChallengeLearnerCatalog({ courseId, online, activeOnly = false, disabled = false, selected, onSelect, onCourseSelect, onResult, filters }: {
   courseId: string
   online: boolean
@@ -20,7 +22,7 @@ export default function ChallengeLearnerCatalog({ courseId, online, activeOnly =
   const [snapshot, setSnapshot] = useState<{ scope: string; value: ActiveChallengeUsers; clockOffset: number } | null>(null)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
-  const [limit, setLimit] = useState(100)
+  const [limit, setLimit] = useState(LEARNER_PAGE_SIZE)
   const [now, setNow] = useState(Date.now)
   const [choosing, setChoosing] = useState<ChallengePerson | null>(null)
   const [chosenCourse, setChosenCourse] = useState('')
@@ -30,13 +32,14 @@ export default function ChallengeLearnerCatalog({ courseId, online, activeOnly =
   const data = snapshot?.scope === scope ? snapshot.value : null
   const clock = now + (snapshot?.clockOffset ?? 0)
   const users = (data?.users ?? []).filter(person => !activeOnly || person.last_seen_at && clock - Date.parse(person.last_seen_at) <= 60_000)
+  const selectedIsVisible = selected?.selection_key && users.some(person => person.selection_key === selected.selection_key)
 
   useEffect(() => {
     if (!online) return
     let live = true, pending = false
     let controller: AbortController | null = null
     const load = async () => {
-      if (pending) return
+      if (pending || document.hidden) return
       pending = true
       controller = new AbortController()
       try {
@@ -59,11 +62,12 @@ export default function ChallengeLearnerCatalog({ courseId, online, activeOnly =
       } finally { pending = false }
     }
     const initial = window.setTimeout(() => { void load() }, query.trim() ? 250 : 0)
-    const interval = window.setInterval(() => { void load() }, 10_000)
-    return () => { live = false; controller?.abort(); window.clearTimeout(initial); window.clearInterval(interval) }
+    const interval = window.setInterval(() => { void load() }, activeOnly ? 10_000 : 60_000)
+    document.addEventListener('visibilitychange', load)
+    return () => { live = false; controller?.abort(); window.clearTimeout(initial); window.clearInterval(interval); document.removeEventListener('visibilitychange', load) }
   }, [scope, online, revision, limit])
 
-  useEffect(() => { setLimit(100) }, [courseId])
+  useEffect(() => { setLimit(LEARNER_PAGE_SIZE) }, [courseId])
 
   useEffect(() => {
     if (!activeOnly || !online) return
@@ -79,12 +83,16 @@ export default function ChallengeLearnerCatalog({ courseId, online, activeOnly =
   }, [activeOnly, clock, selected?.last_seen_at])
 
   const choose = (person: ChallengePerson) => {
+    if (person.selection_key && person.selection_key === selected?.selection_key) { onSelect(null); return }
     if (courseId) {
       const course = person.shared_courses?.find(course => course.id === courseId)
       if (course) onSelect({ ...person, selection_token: course.selection_token })
+    } else if (person.shared_courses?.length === 1) {
+      const course = person.shared_courses[0]
+      onCourseSelect(course.id, { ...person, selection_token: course.selection_token })
     } else {
       setChoosing(person)
-      setChosenCourse(person.shared_courses?.length === 1 ? person.shared_courses[0].id : '')
+      setChosenCourse('')
     }
   }
   const confirmCourse = () => {
@@ -97,8 +105,8 @@ export default function ChallengeLearnerCatalog({ courseId, online, activeOnly =
   return <section className="challenge-catalog" aria-label={activeOnly ? 'Active learner recommendations' : 'Recommended learners'}>
     <div className="challenge-catalog-layout">
     <div className="challenge-catalog-toolbar">
+      <label className="challenge-catalog-search-field"><span>Search learners</span><span className="challenge-catalog-search"><Search size={17} aria-hidden="true"/><input type="search" aria-label="Find a learner by name" placeholder="Search by name" maxLength={80} value={query} disabled={!online || disabled} onChange={event => { setQuery(event.target.value); setLimit(LEARNER_PAGE_SIZE); setError(''); onSelect(null) }}/></span></label>
       {filters}
-      <label className="challenge-catalog-search-field"><span>Search learners</span><span className="challenge-catalog-search"><Search size={17} aria-hidden="true"/><input type="search" aria-label="Find a learner by name" placeholder="Search by name" maxLength={80} value={query} disabled={!online || disabled} onChange={event => { setQuery(event.target.value); setLimit(100); setError(''); onSelect(null) }}/></span></label>
     </div>
     <div className="challenge-catalog-results">
     {online && users.length > 0 && <div className="challenge-catalog-heading">
@@ -108,7 +116,7 @@ export default function ChallengeLearnerCatalog({ courseId, online, activeOnly =
     {error && <p className="feature-error" role="alert">{error}<button className="text-link" type="button" onClick={() => setRevision(value => value + 1)}>Try again</button></p>}
     {!online ? <p className="feature-note">Connect to see recommended learners.</p> : !data && !error ? <div className="challenge-catalog-skeleton" role="status"><span className="sr-only">Finding learners in your courses…</span><i/><i/><i/></div> : !users.length && !error ? <div className="challenge-empty-state" role="status"><span className="challenge-empty-icon" aria-hidden="true"><Users size={19}/></span><h3>{query.trim() ? 'No matching learners' : activeOnly ? 'No learners online in your courses' : 'No opponents found'}</h3><p>{query.trim() ? 'Try another name or course.' : activeOnly ? 'Check back when more learners are online.' : courseId ? 'Try selecting another course.' : 'Learners who share a course with you will appear here.'}</p></div> : null}
     {data && !data.can_challenge && data.available_xp >= (activeOnly ? 5 : QUIZ_CHALLENGE_STAKE) && <p className="challenge-message" role="status">{data.challenge_block_reason}</p>}
-    {selected && <div className="challenge-selected-learner" role="status"><Check size={16} aria-hidden="true"/><span><b>{selected.display_name}</b> selected</span><button type="button" disabled={disabled} aria-label="Clear selected learner" onClick={() => onSelect(null)}><X size={16}/></button></div>}
+    {selected && !selectedIsVisible && <div className="challenge-selected-learner" role="status"><Check size={16} aria-hidden="true"/><span><b>{selected.display_name}</b> selected</span><button type="button" disabled={disabled} aria-label="Clear selected learner" onClick={() => onSelect(null)}><X size={16}/></button></div>}
       <ul className="challenge-catalog-grid">{users.map(person => {
       const isSelected = !!person.selection_key && person.selection_key === selected?.selection_key
       const sharedCourses = person.shared_courses ?? []
@@ -118,7 +126,7 @@ export default function ChallengeLearnerCatalog({ courseId, online, activeOnly =
         <div className="challenge-person-card-footer"><span className="challenge-person-xp" title="Total XP balance" aria-label={typeof person.total_xp === 'number' ? `${person.total_xp.toLocaleString()} total XP` : 'Total XP unavailable'}>{typeof person.total_xp === 'number' ? person.total_xp.toLocaleString() : '—'}<span> XP</span></span><button type="button" className="challenge-card-action" aria-label={`Challenge ${person.display_name}`} aria-pressed={isSelected} disabled={disabled || !online || !data?.can_challenge || person.challenge_eligible === false} onClick={() => choose(person)}>{isSelected ? 'Selected' : person.challenge_eligible === false ? 'Unavailable' : 'Challenge'}{isSelected ? <Check size={14} aria-hidden="true"/> : <ArrowRight size={14} aria-hidden="true"/>}</button></div>
       </li>
     })}</ul>
-    {!activeOnly && data?.has_more && limit < 500 && <button type="button" className="challenge-history-more" disabled={!online || disabled} onClick={() => setLimit(value => Math.min(500, value + 100))}>Show more learners<ArrowRight size={15}/></button>}
+    {!activeOnly && data?.has_more && limit < 500 && <button type="button" className="challenge-history-more" disabled={!online || disabled} onClick={() => setLimit(value => Math.min(500, value + LEARNER_PAGE_SIZE))}>Show more learners<ArrowRight size={15}/></button>}
     </div>
     </div>
     {choosing && <AdventureDialog title="Choose a challenge course" className="challenge-course-dialog" onClose={() => setChoosing(null)}>

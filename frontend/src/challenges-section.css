@@ -1,18 +1,17 @@
 .challenges-section {
   container: challenges / inline-size;
   width: 100%;
-  max-width: 896px;
   min-width: 0;
   margin: 0 auto;
 }
-.adventure-app .challenges-section .adv-page-intro.is-compact { margin-bottom: 14px; padding: 0; }
+.adventure-app .challenges-section .adv-page-intro.is-compact { margin-bottom: 20px; padding: 0; }
 .challenges-navigation {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   width: fit-content;
   max-width: 100%;
-  margin: 0 0 12px;
+  margin: 0 0 14px;
   padding: 4px;
   border: 1px solid var(--color-border);
   border-radius: 10px;
@@ -33,8 +32,8 @@
 .challenges-navigation button[aria-current="page"] { color: var(--color-accent-hover); background: var(--color-surface); box-shadow: 0 1px 4px #0f172a14; }
 .challenges-navigation button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 .challenges-content, .challenge-overview-grid > * { min-width: 0; }
-.challenge-overview-grid { display: grid; align-items: start; gap: 14px; }
-.adventure-app .challenges-section .challenge-panel { margin: 0; padding: 20px; border: 1px solid #e1e7ee; border-radius: 14px; background: #fff; box-shadow: 0 4px 18px #0f172a03; }
+.challenge-overview-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.adventure-app .challenges-section .challenge-panel { width: 100%; margin: 0; padding: 22px 24px; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); box-shadow: 0 5px 18px #18243a06; }
 .challenges-section .challenge-create::before { content: none; }
 .adventure-app .challenges-section h2 { margin: 0; color: var(--ink); font-size: 18px; font-weight: 650; line-height: 1.4; letter-spacing: -.025em; }
 .challenge-card-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
@@ -43,17 +42,16 @@
 .challenge-mode-fact { display: inline-flex; align-items: center; flex: none; gap: 6px; padding: 5px 8px; border: 1px solid #e8edf3; border-radius: 7px; background: #fafbfd; color: #64748b; font-size: 11px; line-height: 1.4; }
 .challenge-setup-fields { display: grid; align-content: start; }
 .challenges-section .challenge-form-label { gap: 8px; color: #475569; font-size: 12px; font-weight: 600; }
-.challenges-section .challenge-course-select select { min-height: 44px; padding: 10px 12px; border-color: #dce3ec; border-radius: 9px; font-size: 13px; font-weight: 400; }
+.challenges-section .challenge-course-select select { min-height: 48px; padding: 10px 12px; border-color: var(--color-border); border-radius: 11px; font-size: 13px; font-weight: 400; }
 .challenges-section :is(input, select, button):disabled { cursor: not-allowed; }
 .challenges-section .feature-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
-.challenges-section .challenge-loading { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
 
 /* Filters stay above the compact learner cards. */
 .challenge-catalog-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .challenge-catalog-results { min-width: 0; }
-.challenge-catalog-toolbar { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 320px); gap: 14px; min-width: 0; padding: 0; border: 0; background: transparent; }
+.challenge-catalog-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 320px); gap: 14px; min-width: 0; }
 .challenge-catalog-search-field { display: grid; min-width: 0; gap: 8px; color: #475569; font-size: 12px; font-weight: 600; }
-.challenge-catalog-search { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid #dce3ec; border-radius: 9px; background: #fff; color: #94a3b8; }
+.challenge-catalog-search { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 48px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: 11px; background: var(--color-surface); color: var(--muted); }
 .challenge-catalog-search > svg { flex: none; }
 .challenges-section .challenge-catalog-search input { width: 100%; min-width: 0; padding: 11px 0; border: 0 !important; background: transparent !important; color: var(--ink); font: inherit; font-size: 13px; font-weight: 400; outline: none; }
 .challenge-catalog-search:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
@@ -93,7 +91,7 @@
 .challenge-selected-learner > button:hover { background: #e3f3eb; }
 
 /* Keep costs next to the final action, separate from browsing learners. */
-.challenges-section .challenge-compose { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; margin: 16px -20px -20px; padding: 12px 20px; border-top: 1px solid #e8edf3; border-radius: 0 0 14px 14px; background: #fafcfe; }
+.challenges-section .challenge-compose { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; margin: 16px 0 0; padding: 14px 0 0; border-top: 1px solid var(--color-border); }
 .challenges-section .challenge-entry-meta { display: flex; align-items: center; gap: 10px; border-radius: 0; background: transparent; color: var(--ink); }
 .challenge-entry-meta > svg { flex: none; color: #b27819; }
 .challenge-entry-meta > span { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; }
@@ -129,23 +127,6 @@
   max-width: none;
   margin: 0;
 }
-.adventure-app .challenges-section .challenge-panel { width: 100%; }
-.adventure-app .challenges-section .challenge-catalog-toolbar {
-  grid-template-columns: minmax(0, 300px) minmax(0, 380px);
-  gap: 14px;
-}
-
-.adventure-app .challenges-section .challenge-overview-grid {
-  grid-template-columns: minmax(0, 1fr);
-  width: 100%;
-}
-.adventure-app .challenges-section .challenge-create,
-.adventure-app .challenges-section .challenge-history-panel,
-.adventure-app .challenges-section .challenge-overview-grid > details {
-  grid-column: 1;
-  width: 100%;
-}
-
 .adventure-app .challenges-section .challenge-overview-grid > details { padding: 13px 18px; border: 0; border-radius: 9px; background: transparent; box-shadow: none; }
 .challenge-overview-grid > details > summary { color: #718096; font-size: 12px; }
 
@@ -197,11 +178,11 @@
 
 @container challenges (max-width: 520px) {
   .challenges-navigation > button { min-height: 40px; }
-  .adventure-app .challenges-section .challenge-panel { padding: 16px; border-radius: 12px; }
+  .adventure-app .challenges-section .challenge-panel { padding: 18px 16px; border-radius: 16px; }
   .adventure-app .challenges-section h2 { font-size: 16px; }
   .challenge-card-heading { gap: 9px; margin-bottom: 13px; }
   .challenge-mode-fact { padding: 4px 6px; font-size: 10px; }
-  .adventure-app .challenges-section .challenge-catalog-toolbar { grid-template-columns: minmax(0, 1fr); gap: 11px; }
+  .challenge-catalog-toolbar { grid-template-columns: minmax(0, 1fr); gap: 11px; }
   .challenge-catalog-heading { margin-top: 0; }
   .challenge-catalog-grid, .challenge-catalog-skeleton { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .challenge-catalog-grid > .challenge-catalog-person { gap: 10px; min-height: 0; padding: 12px; border-radius: 10px; }
@@ -215,8 +196,7 @@
   .challenge-person-xp { font-size: 16px; }
   .challenge-card-action { gap: 5px; width: 100%; min-height: 44px; padding: 9px 6px; font-size: 11px; }
   .challenge-card-action > svg { width: 12px; height: 12px; }
-  .challenges-section .challenge-compose { gap: 10px; margin: 14px -16px -16px; padding: 12px 16px; border-radius: 0 0 12px 12px; }
-  .challenges-section .challenge-compose.is-ready { position: sticky; z-index: 8; bottom: calc(94px + env(safe-area-inset-bottom, 0px)); margin: 12px 0 0; padding: 11px; border: 1px solid #d6e0ea; border-radius: 10px; background: #fff; box-shadow: 0 5px 22px #0f172a14; }
+  .challenges-section .challenge-compose { gap: 10px; }
   .challenges-section .challenge-compose .button { padding: 10px 12px; font-size: 12px; }
   .challenge-entry-meta > span { display: grid; gap: 4px; }
   .challenge-entry-meta b { font-size: 11px; }
