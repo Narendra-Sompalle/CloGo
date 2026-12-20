@@ -209,9 +209,9 @@ class PracticeTestAttempt(Base):
     __tablename__ = "practice_test_attempts"
 
     id = uid()
-    learner_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("learners.id", ondelete="CASCADE"), nullable=False
-    )
+    learner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("learners.id", ondelete="CASCADE"))
+    guest_network_key: Mapped[str | None] = mapped_column(String(64), unique=True)
+    guest_browser_key: Mapped[str | None] = mapped_column(String(64), unique=True)
     mode: Mapped[str] = mapped_column(String(16), nullable=False)
     learning_path_id: Mapped[str | None] = mapped_column(Text)
     exam_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
@@ -261,6 +261,11 @@ class PracticeTestAttempt(Base):
         ),
         UniqueConstraint("id", "question_set_id", name="uq_practice_attempts_id_set"),
         CheckConstraint("mode in ('learning','exam')", name="ck_practice_attempts_mode"),
+        CheckConstraint(
+            "(learner_id IS NOT NULL AND guest_network_key IS NULL AND guest_browser_key IS NULL) OR "
+            "(learner_id IS NULL AND guest_network_key IS NOT NULL AND guest_browser_key IS NOT NULL AND mode = 'exam')",
+            name="ck_practice_attempt_owner",
+        ),
         CheckConstraint(
             "(mode = 'learning' AND learning_path_id IS NOT NULL AND exam_id IS NULL) OR "
             "(mode = 'exam' AND learning_path_id IS NULL AND exam_id IS NOT NULL)",

@@ -38,22 +38,17 @@ test('all five challenge questions are reachable and keep the saved selected ans
   }
 })
 
-test('the challenge header puts a single Submit action in the Refresh position while answering', () => {
+test('the challenge header shows timing while answering and has no manual refresh', () => {
   const base={quiz_title:'Cloud challenge',course_name:'Azure',question_count:5,direction:'sent',my_submitted:false,opponent:{display_name:'Jamie'},questions:[{id:'q'}]}
   for(const status of ['draft','accepted']) {
-    const html=renderToStaticMarkup(React.createElement(ChallengeDetailHeader,{challenge:{...base,status},working:false,online:true,onSubmit(){},onRefresh(){}}))
+    const html=renderToStaticMarkup(React.createElement(ChallengeDetailHeader,{challenge:{...base,status}}))
     assert.match(html,/class="challenge-heading"/)
-    assert.match(html,/>Submit<\/button>/)
-    assert.doesNotMatch(html,/Refresh|Submit answers|send challenge/)
+    assert.match(html,/15 seconds per question/)
+    assert.doesNotMatch(html,/<button|Refresh/)
   }
   for(const change of [{my_submitted:true,status:'accepted'},{status:'completed'},{status:'pending',direction:'received'},{status:'draft',questions:[]}]) {
-    const html=renderToStaticMarkup(React.createElement(ChallengeDetailHeader,{challenge:{...base,...change},working:false,online:true,onSubmit(){},onRefresh(){}}))
-    assert.match(html,/Refresh<\/button>/)
-    assert.doesNotMatch(html,/>Submit</)
-  }
-  for(const state of [{online:false,working:false},{online:true,working:true}]) {
-    const html=renderToStaticMarkup(React.createElement(ChallengeDetailHeader,{challenge:{...base,status:'draft'},...state,onSubmit(){},onRefresh(){}}))
-    assert.match(html,/<button[^>]*disabled=""/)
+    const html=renderToStaticMarkup(React.createElement(ChallengeDetailHeader,{challenge:{...base,...change}}))
+    assert.doesNotMatch(html,/<button|Refresh|15 seconds per question/)
   }
 })
 

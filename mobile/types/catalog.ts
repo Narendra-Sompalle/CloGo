@@ -20,6 +20,12 @@ export type CatalogCredential = {
   exam_code?: string
 }
 
+export type CatalogConcept = {
+  id: string
+  title: string
+  sections: { title: string; topic_ids: string[] }[]
+}
+
 export type CatalogPath = {
   id: string
   name?: string
@@ -35,6 +41,7 @@ export type CatalogPath = {
   image_url?: string | null
   topics?: CatalogTopic[]
   ordered_topics?: CatalogTopic[]
+  concepts?: CatalogConcept[]
   credentials?: CatalogCredential[]
   assets?: { asset_type?: string; public_url?: string; alt_text?: string }[]
 }

@@ -71,22 +71,30 @@ def _clear_session_cookie(response: Response, request: Request):
 def _user_response(
     db: Session, user: m.CloudpathUser, expires_at: datetime | None = None
 ) -> AuthenticatedUser:
-    learner = db.scalar(select(m.Learner).where(m.Learner.user_id == user.id))
-    if learner is None:
-        raise HTTPException(500, "User learner profile is unavailable")
-    from app.services.coins import ensure_wallet
-    ensure_wallet(db, learner.id)
-    provider = db.scalar(select(m.SocialIdentity.provider).where(
+    provider = select(m.SocialIdentity.provider).where(
         m.SocialIdentity.user_id == user.id,
-    ).order_by(m.SocialIdentity.provider).limit(1))
+    ).order_by(m.SocialIdentity.provider).limit(1).scalar_subquery()
+    wallet_exists = select(m.CoinWallet.learner_id).where(
+        m.CoinWallet.learner_id == m.Learner.id,
+    ).exists()
+    profile = db.execute(
+        select(m.Learner.id, m.Learner.display_name, provider, wallet_exists)
+        .where(m.Learner.user_id == user.id)
+    ).first()
+    if profile is None:
+        raise HTTPException(500, "User learner profile is unavailable")
+    learner_id, display_name, sign_in_provider, has_wallet = profile
+    if not has_wallet:
+        from app.services.coins import ensure_wallet
+        ensure_wallet(db, learner_id)
     db.commit()
     return AuthenticatedUser(
         id=user.id,
         email=user.email,
-        learner_id=learner.id,
-        display_name=learner.display_name,
+        learner_id=learner_id,
+        display_name=display_name,
         is_admin=user.is_admin,
-        sign_in_provider=provider,
+        sign_in_provider=sign_in_provider,
         expires_at=expires_at,
     )
 

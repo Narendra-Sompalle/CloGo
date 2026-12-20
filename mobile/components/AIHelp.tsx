@@ -10,22 +10,26 @@ import { Icon } from './Icon'
 type Props = { context: AIContext; prompt?: string; title?: string; initiallyOpen?: boolean }
 export function AIHelp(props: Props) {
   const { user } = useAuth()
-  const key = props.context.kind === 'lesson' ? `${props.context.pathId}:${props.context.topicId}` : `${props.context.challengeId}:${props.context.questionId}`
+  const { context } = props
+  const key = context.kind === 'lesson' ? `${context.pathId}:${context.topicId}`
+    : context.kind === 'assessment' ? `${context.assessmentKind}:${context.attemptId}:${context.questionId}`
+    : `${context.challengeId}:${context.questionId}`
   return <AIHelpSession key={`${user?.id}:${key}`} {...props}/>
 }
 function AIHelpSession({ context, prompt, title = 'Ask AI tutor', initiallyOpen = false }: Props) {
   const [open, setOpen] = useState(initiallyOpen)
   const { usage, messages, draft, setDraft, loading, busy, error, send, stop, reload, blocked } = useAIConversation(context, open)
+  const tokens = context.kind === 'assessment' ? usage?.review_tokens_remaining : usage?.total_tokens_remaining
   return <View style={s.panel}>
     <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} aria-expanded={open} onPress={() => { if (open) stop(); setOpen(value => !value) }} style={s.toggle}><View style={s.aiIcon}><Icon name="bolt" color="#7461BB" size={18}/></View><Text style={s.heading}>{title}</Text><Text style={s.chevron}>{open ? '⌃' : '⌄'}</Text></Pressable>
     {open ? <Reveal style={s.body}>
-      <Text style={s.caption}>{context.kind === 'lesson' && context.purpose !== 'exam_review' ? 'Help with the lesson you are reading.' : 'Help understanding this saved result.'}</Text>
-      {loading ? <ActivityIndicator accessibilityLabel="Checking AI availability" color={p.primary}/> : usage ? <Text style={s.usage}>{usage.total_tokens_remaining.toLocaleString()} daily tokens remaining</Text> : null}
+      <Text style={s.caption}>{context.kind === 'lesson' ? 'Help with the lesson you are reading.' : 'Help understanding this saved result.'}</Text>
+      {loading ? <ActivityIndicator accessibilityLabel="Checking AI availability" color={p.primary}/> : tokens != null && !blocked ? <Text style={s.usage}>{tokens.toLocaleString()} daily tokens remaining</Text> : null}
       {blocked ? <Text accessibilityRole="alert" style={s.caption}>{blocked}</Text> : null}
       {messages.map((message, i) => <View key={i} style={[s.message, message.role === 'user' && s.userMessage]}><Text style={s.role}>{message.role === 'user' ? 'You' : 'AI tutor'}</Text>{message.content ? <MarkdownText text={message.content}/> : busy ? <ThinkingDots/> : <Text style={s.caption}>No completed response.</Text>}{message.role === 'assistant' && message.content && !message.complete && !busy ? <Text style={s.caption}>Partial answer</Text> : null}</View>)}
       {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
       {busy ? <Pressable accessibilityRole="button" onPress={() => stop()} style={s.secondary}><Text style={s.secondaryText}>Stop response</Text></Pressable> : usage && !blocked ? <>
-        {prompt || context.kind === 'challenge' ? <Pressable accessibilityRole="button" disabled={loading} onPress={() => void send(prompt ?? 'Explain this saved answer.')} style={s.primary}><Text style={s.primaryText}>{messages.length ? 'Explain again' : 'Generate explanation'}</Text></Pressable> : <>
+        {prompt || context.kind !== 'lesson' ? <Pressable accessibilityRole="button" disabled={loading} onPress={() => void send(prompt ?? 'Explain this saved answer.')} style={s.primary}><Text style={s.primaryText}>{messages.length ? 'Explain again' : 'Generate explanation'}</Text></Pressable> : <>
           {!messages.length ? <View style={s.suggestions}>{['Explain simply', 'Show an example'].map(value => <Pressable key={value} accessibilityRole="button" onPress={() => void send(value)} style={s.suggestion}><Text style={s.secondaryText}>{value}</Text></Pressable>)}</View> : null}
           <TextInput accessibilityLabel="Ask your AI tutor" value={draft} onChangeText={setDraft} placeholder="What would you like to understand?" multiline maxLength={2000} style={s.input}/>
           <Pressable accessibilityRole="button" disabled={!draft.trim() || loading} onPress={() => void send(draft.trim())} style={[s.primary, !draft.trim() && { opacity: .45 }]}><Text style={s.primaryText}>Ask tutor</Text></Pressable>

@@ -51,7 +51,7 @@ test('default feed timers preserve the browser global receiver on startup and cl
 
 test('social notification inbox shows unread items, filters, read-all, relative time and challenge actions', () => {
   const noop = () => {}
-  const html = renderToStaticMarkup(React.createElement(NotificationPanel, { id: 'inbox', items: [item('one')], unread: 1, loading: false, error: '', filter: 'all', online: true, connection: 'live', markingAll: false, hasMore: true, onChoose: noop, onFilter: noop, onClose: noop, onRefresh: noop, onMarkAll: noop, onMore: noop }))
+  const html = renderToStaticMarkup(React.createElement(NotificationPanel, { id: 'inbox', items: [item('one')], unread: 1, loading: false, error: '', filter: 'all', online: true, connection: 'live', markingAll: false, hasMore: true, onChoose: noop, onFilter: noop, onClose: noop, onMarkAll: noop, onMore: noop }))
   for (const text of ['Sam challenged you', 'Azure Fundamentals', 'Live updates', 'Unread (1)', 'Mark all as read', 'Open challenge', 'Load older notifications']) assert.ok(html.includes(text))
   assert.match(html, /aria-label="Unread"/)
   assert.match(html, /dateTime="2026-11-12T12:00:00Z"/i)

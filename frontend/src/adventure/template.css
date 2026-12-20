@@ -66,9 +66,6 @@
 .adventure-app .adv-gems {
   color: var(--color-text);
 }
-.adventure-app .adv-streak small {
-  color: #92400e;
-}
 .adventure-app .adv-avatar {
   border-color: var(--color-accent-soft);
   background: var(--color-accent-soft);
@@ -1255,54 +1252,13 @@
   padding-right: 34px;
 }
 .adventure-app .adv-notifications .challenge-bell {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  padding: 0;
-  border: 1px solid var(--cp-border, var(--color-accent-soft));
-  border-radius: 14px;
-  color: var(--cp-accent, var(--color-accent));
-  background: var(--cp-soft, var(--color-accent-soft));
-  box-shadow: 0 3px 0 var(--color-accent);
-  transition:
-    background 160ms ease,
-    box-shadow 160ms ease;
+  width: 44px;
+  height: 44px;
+  color: var(--color-accent-hover);
+  transition: color 160ms ease;
 }
-.adventure-app .challenge-bell > svg {
-  fill: var(--cp-soft, var(--color-accent-soft));
-  stroke-width: 2.1;
-}
-.adventure-app .adv-notifications .challenge-bell:hover {
-  border-color: var(--cp-accent, var(--color-border));
-  box-shadow: 0 4px 10px color-mix(in srgb, var(--color-accent) 11%, transparent);
-}
-.adventure-app .adv-notifications .challenge-bell[aria-expanded='true'] {
-  color: white;
-  border-color: var(--cp-accent, var(--color-border));
-  background: var(--cp-accent, var(--color-accent));
-  box-shadow: 0 3px 0 var(--cp-accent-end, var(--color-accent));
-}
-.adventure-app .challenge-bell[aria-expanded='true'] > svg {
-  fill: #ffffff26;
-}
-.adventure-app .challenge-notification-count {
-  display: grid;
-  place-items: center;
-  top: -6px;
-  right: -6px;
-  min-width: 19px;
-  height: 19px;
-  padding: 0 4px;
-  border: 2px solid #fff;
-  border-radius: 8px;
-  background: var(--cp-accent, var(--color-accent));
-  color: white;
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1;
-  box-shadow: 0 2px 4px color-mix(in srgb, var(--color-accent) 15%, transparent);
+.adventure-app .adv-notifications .challenge-bell:is(:hover, [aria-expanded='true']) {
+  color: color-mix(in srgb, var(--color-accent-hover) 72%, var(--color-text));
 }
 .adventure-app .challenge-notification-panel {
   top: calc(100% + 14px);
@@ -1344,10 +1300,12 @@
 }
 @media (max-width: 700px) {
   .adventure-app .adv-notifications .challenge-bell {
-    width: 34px;
-    height: 34px;
-    min-height: 34px;
-    border-radius: 11px;
+    width: 36px;
+    height: 36px;
+  }
+  .adventure-app .challenge-bell > svg {
+    width: 18px;
+    height: 18px;
   }
   .adventure-app .challenge-notification-panel {
     position: fixed;

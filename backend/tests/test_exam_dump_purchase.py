@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi import Response
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app import models as m
@@ -101,3 +101,92 @@ def test_local_test_checkout_offers_card_without_a_webhook(monkeypatch):
     monkeypatch.setattr(settings, "razorpay_webhook_secret", "fixture-webhook")
     assert exam_dumps.dump_checkout_mode() == "live"
     assert exam_dumps._payment_methods("live") == ["upi", "debit_card"]
+
+
+def test_guest_checkout_verifies_payment_downloads_and_emails_once(db_factory, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.core.config import settings
+    from app.database.session import get_db
+    from app.main import create_app
+
+    monkeypatch.setattr(settings, "public_writes_enabled", True)
+    monkeypatch.setattr(settings, "payment_supported_methods", "debit_card")
+    monkeypatch.setattr(settings, "oauth_frontend_url", "http://localhost:5173")
+    monkeypatch.setattr(exam_dumps, "dump_checkout_mode", lambda: "test")
+    monkeypatch.setattr(exam_dumps, "email_delivery_configured", lambda: True)
+    with db_factory() as db:
+        provider = m.Provider(id="dump", slug="dump", name="Cloud")
+        category = m.CredentialCategory(provider_id=provider.id, area="Cloud", level="Beginner", position=0)
+        exam = m.CertificationExam(provider_id=provider.id, exam_code="DEMO", name="Practice PDF", level="Beginner")
+        db.add_all([provider, category, exam])
+        db.flush()
+        credential = m.Credential(category_id=category.id, code="DEMO", name="Practice PDF", position=0)
+        db.add(credential)
+        db.flush()
+        db.add(ExamDump(exam_id=exam.id, credential_id=credential.id, filename="practice.pdf", content=b"%PDF-test",
+                       free_price_minor=300, premium_price_minor=200))
+        db.commit()
+        exam_id = exam.id
+
+    provider_calls = []
+    messages = []
+
+    async def make_checkout(order, email, exam, product, **kwargs):
+        provider_calls.append((order.amount_minor, email, kwargs["callback_url"]))
+        return {"checkout_url": "https://rzp.io/test", "provider_checkout_id": "plink_test"}
+
+    def check_payment(order):
+        link = {"id": "plink_test", "reference_id": str(order.id), "status": "paid", "amount": 300,
+                "amount_paid": 300, "currency": "INR"}
+        payment = {"id": "pay_test", "status": "captured", "amount": 300, "currency": "INR",
+                   "method": "card", "card": {"type": "debit"}}
+        dump_payments._confirm_paid(order, link, payment)
+
+    def send_mail(email, display_name, **kwargs):
+        messages.append((email, kwargs["action_url"]))
+        return True
+
+    monkeypatch.setattr(exam_dumps, "create_provider_checkout", make_checkout)
+    monkeypatch.setattr(dump_payments, "send_branded_email", send_mail)
+    app = create_app()
+
+    def test_db():
+        with db_factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = test_db
+    args = {"base_url": "http://127.0.0.1:5173", "headers": {"Origin": "http://127.0.0.1:5173"}}
+    browser, other_browser = TestClient(app, **args), TestClient(app, **args)
+    base = f"/api/v1/public/exams/{exam_id}/dump"
+    assert browser.get(base).json()["amount_minor"] == 300
+    assert browser.get(f"{base}/download").status_code == 403
+    payload = {"payment_method": "debit_card", "amount_minor": 300, "email": "Guest@example.test"}
+    assert browser.post(f"{base}/checkout", json={**payload, "amount_minor": 100}).status_code == 409
+    assert browser.post(f"{base}/checkout", json=payload).json() == {"checkout_url": "https://rzp.io/test"}
+    assert provider_calls == [(300, "guest@example.test", f"http://127.0.0.1:5173/practice-arena?dump_exam={exam_id}&guest_dump=1")]
+    dump_payments.deliver_guest_dump_emails(db_factory)
+    assert not messages
+    assert other_browser.get(f"{base}/download").status_code == 403
+
+    monkeypatch.setattr(exam_dumps, "reconcile_dump_payment", check_payment)
+    assert browser.post(f"{base}/confirm").json()["amount_minor"] == 0
+    assert browser.get(f"{base}/download").content == b"%PDF-test"
+    assert other_browser.get(f"{base}/download").status_code == 403
+    dump_payments.deliver_guest_dump_emails(db_factory)
+    dump_payments.deliver_guest_dump_emails(db_factory)
+    assert len(messages) == 1
+    email, url = messages[0]
+    assert email == "guest@example.test"
+    token = url.split("#dump-download=")[1]
+    download = "/api/v1/public/purchased-dump/download"
+    headers = {"Authorization": f"Bearer {token}"}
+    assert other_browser.get(download, headers=headers).content == b"%PDF-test"
+
+    with db_factory() as db:
+        order = db.scalar(select(m.GuestExamDumpPurchase).where(m.GuestExamDumpPurchase.provider_payment_id == "pay_test"))
+        assert order.guest_email == "guest@example.test" and order.email_sent_at is not None
+        dump_payments.process_dump_event(db, {"event": "refund.processed", "payload": {"refund": {"entity": {
+            "id": "rfnd_test", "payment_id": "pay_test", "status": "processed", "amount": 300, "currency": "INR",
+        }}}})
+    assert other_browser.get(download, headers=headers).status_code == 404
+    assert browser.get(f"{base}/download").status_code == 403

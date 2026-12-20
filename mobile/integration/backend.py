@@ -4,6 +4,7 @@ No normal backend environment file, database, accounts or storage are used.
 The database/schema compatibility fixture comes from the existing backend tests.
 """
 import atexit
+from datetime import datetime, timezone
 import importlib.util
 import os
 from pathlib import Path
@@ -36,18 +37,30 @@ if STUB_AI:
         async def count_tokens(self, **kwargs):
             return SimpleNamespace(total_tokens=20)
 
+        async def generate_content(self, **kwargs):
+            return SimpleNamespace(text='Integration tutor answer: A cloud service shares computing resources.', candidates=[])
+
         async def generate_content_stream(self, **kwargs):
             async def chunks():
                 for text in ['Integration tutor answer: ', 'A cloud service shares computing resources.']:
                     yield SimpleNamespace(text=text, usage_metadata=SimpleNamespace(prompt_token_count=20, candidates_token_count=16), candidates=[])
             return chunks()
 
+    class StubAsyncClient:
+        models = StubModels()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            await self.aclose()
+
+        async def aclose(self):
+            pass
+
     class StubClient:
         def __init__(self, **kwargs):
-            self.aio = SimpleNamespace(models=StubModels(), aclose=self.close)
-
-        async def close(self):
-            pass
+            self.aio = StubAsyncClient()
 
     genai.Client = StubClient
 
@@ -63,10 +76,9 @@ from app import models as m
 from app.database.base import Base
 from app.database.session import get_db
 from app.main import create_app
-from app.schemas.auth import RegisterRequest, TERMS_VERSION
-from app.api.routes.auth import register
-from fastapi import Response
-from starlette.requests import Request
+from app.schemas.auth import TERMS_VERSION
+from app.services.auth import hash_password
+from app.services.xp import starter_reward
 from test_practice_test_api import seed_practice_bank
 
 engine = factory.kw['bind']
@@ -106,24 +118,29 @@ with factory() as db:
         db.add(extra_question); db.flush()
         db.add(m.QuestionOption(question_id=extra_question.id, option_text='Correct integration answer', position=0, is_correct=True))
     db.commit()
-for suffix in ['a', 'b']:
-    with factory() as db:
-        request = Request({'type': 'http', 'method': 'POST', 'scheme': 'http', 'path': '/api/v1/auth/signup', 'headers': [(b'host', b'127.0.0.1:8019')], 'query_string': b''})
-        register(RegisterRequest(email=f'mobile-integration-{suffix}@example.invalid', password='Integration-only-passphrase-2026', display_name=f'Integration Learner {suffix.upper()}', accepted_terms=True, terms_version=TERMS_VERSION), request, Response(), db)
+def seed_learner(db, email, display_name):
+    user = m.CloudpathUser(
+        email=email,
+        password_hash=hash_password('Integration-only-passphrase-2026'),
+        terms_version=TERMS_VERSION,
+        terms_accepted_at=datetime.now(timezone.utc),
+    )
+    db.add(user)
+    db.flush()
+    learner = m.Learner(user_id=user.id, display_name=display_name)
+    db.add(learner)
+    db.flush()
+    starter_reward(db, user)
+    return learner
 
-# Start learner A just before an actual backend level boundary. A passing quiz
-# must trigger the normal reward assignment; the app never manufactures a card.
+
+with factory() as db:
+    premium_learner = seed_learner(db, 'mobile-integration-a@example.invalid', 'Integration Learner A')
+    seed_learner(db, 'mobile-integration-b@example.invalid', 'Integration Learner B')
+    helpers.grant_test_premium(db, premium_learner)
+
 from sqlalchemy import select
 from app.services import coins, level_rewards
-with factory() as db:
-    user = db.scalar(select(m.CloudpathUser).where(m.CloudpathUser.email == 'mobile-integration-a@example.invalid'))
-    learner = db.scalar(select(m.Learner).where(m.Learner.user_id == user.id))
-    wallet = coins.ensure_wallet(db, learner.id)
-    wallet.balance += 3490; wallet.earned = 3490; wallet.claimable_xp += 3490
-    db.add(m.LevelRewardCursor(learner_id=learner.id, processed_level=7))
-    code = 'MOBILE-INTEGRATION-TEST-ONLY'
-    db.add(m.RewardVoucher(merchant_name='Mobile integration TEST ONLY', code=code, code_fingerprint=level_rewards.code_fingerprint(code), expiry_days=10, status='available'))
-    db.commit()
 
 if STREAK_TEST:
     from datetime import datetime, timedelta, timezone
@@ -137,6 +154,13 @@ if STREAK_TEST:
 if CHALLENGE_TEST:
     with factory() as db:
         db.add(m.CertificationPath(id='shared-data', provider_id='aws', slug='shared-data', name='Data Fundamentals', level='beginner', description='Second shared test course', estimated_hours=1, is_published=True))
+        category = m.CredentialCategory(provider_id='aws', area='Data', level='beginner', position=1)
+        db.add(category)
+        db.flush()
+        credential = m.Credential(category_id=category.id, code='SHARED-DATA-TEST', name='Data Fundamentals', position=0, status='current')
+        db.add(credential)
+        db.flush()
+        db.add(m.PathCredential(path_id='shared-data', credential_id=credential.id, position=0, is_primary=True))
         db.add(m.Topic(id='shared-data-topic', slug='shared-data-topic', title='Data basics', duration_minutes=10, summary='Test data fundamentals', example='Example', simple_explanation='Data', simple_example='Example'))
         db.flush()
         db.add(m.PathTopic(path_id='shared-data', topic_id='shared-data-topic', position=0))
@@ -161,12 +185,9 @@ if CHALLENGE_TEST:
 if CHALLENGE_TEST and (ROSTER_TEST or LEADERBOARD_TEST):
     for index in range(30 if LEADERBOARD_TEST else 12):
         with factory() as db:
-            request = Request({'type': 'http', 'method': 'POST', 'scheme': 'http', 'path': '/api/v1/auth/signup', 'headers': [(b'host', b'127.0.0.1:8019')], 'query_string': b''})
             email = f'mobile-layout-{index:02d}@example.invalid'
             name = 'Layout learner with a very long display name' if index == 0 else f'Layout Learner {index + 1:02d}'
-            register(RegisterRequest(email=email, password='Integration-only-passphrase-2026', display_name=name, accepted_terms=True, terms_version=TERMS_VERSION), request, Response(), db)
-            account = db.scalar(select(m.CloudpathUser).where(m.CloudpathUser.email == email))
-            player = db.scalar(select(m.Learner).where(m.Learner.user_id == account.id))
+            player = seed_learner(db, email, name)
             db.add(m.LearnerPath(learner_id=player.id, path_id='aws-learning', is_active=True, status='in_progress'))
             db.commit()
 
@@ -191,6 +212,21 @@ if LEADERBOARD_TEST:
             amount = 10 + (index % 5) * 5
             coins.entry(db, coins.ensure_wallet(db, player.id), 'quiz_reward', f'leaderboard-fixture:roster:{index}', balance=amount, earned=amount, course_id='aws-learning', occurred_at=now, process_levels=False)
         db.commit()
+
+# Start learner A just before an actual backend level boundary. A passing quiz
+# must trigger the normal reward assignment; the app never manufactures a card.
+with factory() as db:
+    user = db.scalar(select(m.CloudpathUser).where(m.CloudpathUser.email == 'mobile-integration-a@example.invalid'))
+    learner = db.scalar(select(m.Learner).where(m.Learner.user_id == user.id))
+    wallet = coins.ensure_wallet(db, learner.id)
+    prior_earnings = 3490 - wallet.earned
+    wallet.balance += prior_earnings
+    wallet.earned += prior_earnings
+    wallet.claimable_xp += prior_earnings
+    db.add(m.LevelRewardCursor(learner_id=learner.id, processed_level=7))
+    code = 'MOBILE-INTEGRATION-TEST-ONLY'
+    db.add(m.RewardVoucher(merchant_name='Mobile integration TEST ONLY', code=code, code_fingerprint=level_rewards.code_fingerprint(code), expiry_days=10, status='available'))
+    db.commit()
 
 # A fifty-question published bank reproduces long multi-select forms and the
 # full question palette. All content and attempts live only in this test DB.

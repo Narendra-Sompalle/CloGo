@@ -1,6 +1,6 @@
 import { fireEvent, render } from '@testing-library/react-native'
 import { LearningHome } from '@/components/LearningHome'
-const paths = [{ id: 'cloud', name: 'Cloud Fundamentals', provider_name: 'Cloud Learning', topics: [{ id: 'one', title: 'First concept' }, { id: 'two', title: 'Cloud benefits', duration_minutes: 8 }, { id: 'three', title: 'Future lesson' }] }]
+const paths = [{ id: 'cloud', name: 'Cloud Fundamentals', provider_name: 'CloGo', topics: [{ id: 'one', title: 'First concept' }, { id: 'two', title: 'Cloud benefits', duration_minutes: 8 }, { id: 'three', title: 'Future lesson' }] }]
 const props = { paths, onContinue: jest.fn(), onPath: jest.fn(), onBrowse: jest.fn() }
 beforeEach(() => jest.clearAllMocks())
 it('opens the active learning path while previewing the first unmastered lesson using backend progress and keeps streak activity in the header popup', async () => {

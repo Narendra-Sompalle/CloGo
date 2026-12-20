@@ -23,6 +23,44 @@ DROP_CONTENT_TAGS = {
     "svg", "math", "template", "noscript", "form", "head", "meta", "link", "base",
 }
 DROP_CONTENT_VOID_TAGS = {"meta", "link", "base", "embed"}
+TEXT_BLOCK_TAGS = {"br", "div", "p", "li", "dt", "dd", "tr", "td", "th", "figcaption",
+                   "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6"}
+
+
+class _LessonText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+        self.blocked: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in DROP_CONTENT_TAGS - DROP_CONTENT_VOID_TAGS:
+            self.blocked.append(tag)
+        elif not self.blocked and tag in TEXT_BLOCK_TAGS:
+            self.parts.append("\n")
+        elif not self.blocked and tag == "img":
+            alt = dict(attrs).get("alt")
+            if alt:
+                self.parts.append(f"\n{alt}\n")
+
+    def handle_endtag(self, tag):
+        if self.blocked and tag == self.blocked[-1]:
+            self.blocked.pop()
+        elif not self.blocked and tag in TEXT_BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.blocked:
+            self.parts.append(data)
+
+
+def lesson_plain_text(html: str) -> str:
+    """Extract readable lesson text and image descriptions without media payloads."""
+    parser = _LessonText()
+    parser.feed(html)
+    parser.close()
+    lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
+    return "\n".join(line for line in lines if line)
 
 
 def _safe_href(value: str) -> bool:

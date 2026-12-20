@@ -1,5 +1,7 @@
 import uuid
 import hashlib
+from collections import defaultdict
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
@@ -94,7 +96,7 @@ def require_cookie_owned_learner_request(
         attempt = db.get(m.PracticeTestAttempt, attempt_id) if attempt_id else None
         if attempt is None and attempt_id:
             attempt = db.get(m.CourseFinalExamAttempt, attempt_id)
-        learner = db.get(m.Learner, attempt.learner_id) if attempt else None
+        learner = db.get(m.Learner, attempt.learner_id) if attempt and attempt.learner_id else None
     if learner is None or learner.user_id != session.user_id:
         raise HTTPException(404, "Learner not found")
 
@@ -104,21 +106,33 @@ def page(query, limit: int, offset: int):
 
 
 def topic_detail(db: Session, topic: m.Topic):
-    terms = db.scalars(
-        select(m.TopicTerm)
-        .where(m.TopicTerm.topic_id == topic.id)
-        .order_by(m.TopicTerm.position)
-    ).all()
-    links = db.scalars(
-        select(m.DocumentationLink)
-        .where(m.DocumentationLink.topic_id == topic.id)
-        .order_by(m.DocumentationLink.position)
-    ).all()
-    blogs = db.scalars(
-        select(m.BlogPost)
-        .where(m.BlogPost.topic_id == topic.id, m.BlogPost.status == "published")
-        .order_by(m.BlogPost.published_at.desc())
-    ).all()
+    return topic_details(db, [topic])[topic.id]
+
+
+def topic_details(db: Session, topics: Iterable[m.Topic], *, include_content: bool = True) -> dict[str, dict]:
+    topics_by_id = {topic.id: topic for topic in topics}
+    if not include_content or not topics_by_id:
+        return {topic_id: _topic_summary(topic) for topic_id, topic in topics_by_id.items()}
+
+    terms = defaultdict(list)
+    for term in db.scalars(select(m.TopicTerm).where(m.TopicTerm.topic_id.in_(topics_by_id))
+                           .order_by(m.TopicTerm.topic_id, m.TopicTerm.position)):
+        terms[term.topic_id].append(term)
+    links = defaultdict(list)
+    for link in db.scalars(select(m.DocumentationLink).where(m.DocumentationLink.topic_id.in_(topics_by_id))
+                           .order_by(m.DocumentationLink.topic_id, m.DocumentationLink.position)):
+        links[link.topic_id].append(link)
+    blogs = defaultdict(list)
+    for blog in db.scalars(select(m.BlogPost).where(m.BlogPost.topic_id.in_(topics_by_id), m.BlogPost.status == "published")
+                           .order_by(m.BlogPost.topic_id, m.BlogPost.published_at.desc())):
+        blogs[blog.topic_id].append(blog)
+    return {
+        topic_id: _topic_response(topic, terms[topic_id], links[topic_id], blogs[topic_id])
+        for topic_id, topic in topics_by_id.items()
+    }
+
+
+def _topic_summary(topic):
     return {
         "id": topic.id,
         "slug": topic.slug,
@@ -128,6 +142,12 @@ def topic_detail(db: Session, topic: m.Topic):
         "example": topic.example,
         "simple_explanation": topic.simple_explanation,
         "simple_example": topic.simple_example,
+    }
+
+
+def _topic_response(topic, terms, links, blogs):
+    return {
+        **_topic_summary(topic),
         "content_html": topic.content_html if topic.content_status == "published" else None,
         "terms": [t.term for t in terms],
         "documentation_links": [

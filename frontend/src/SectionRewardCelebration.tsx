@@ -1,5 +1,6 @@
+import CloGoMark from './CloGoMark'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Check, Gift, Zap } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Gift, Zap } from 'lucide-react'
 import type { LevelVoucherReward } from './coinApi'
 import { ScratchVoucherCard } from './LearningWallet'
 import './section-reward.css'
@@ -43,8 +44,8 @@ export default function SectionRewardCelebration({ reward, continueLabel, onCont
     {step === 'xp' && <div className="section-reward-confetti" aria-hidden="true">{Array.from({ length: 18 }, (_, index) => <span key={index} style={{ '--piece': index } as CSSProperties}/>)}</div>}
     <div className="section-reward-content">
       <header className="reward-brandbar">
-        <span className="reward-brandmark"><BookOpen size={18}/></span>
-        <strong>Cloud Learning</strong>
+        <span className="reward-brandmark clogo-mark-tile"><CloGoMark size={22}/></span>
+        <strong>CloGo</strong>
         <span className="reward-brand-caption">REWARDS</span>
       </header>
       {hasVoucher && step === 'xp' && <div className="reward-steps" aria-label="Step 1 of 2: XP earned">

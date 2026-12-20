@@ -60,13 +60,19 @@ def owned_learner(db: Session, user: m.CloudpathUser):
     return learner
 
 
+def _reading_token_limit(period: m.AIUsagePeriod, premium: bool) -> int:
+    if premium:
+        return max(period.included_token_limit, settings.premium_lesson_tokens)
+    return min(period.included_token_limit, DEFAULT_INCLUDED_TOKEN_LIMIT)
+
+
 def usage_snapshot(db: Session, learner_id: uuid.UUID):
     period = current_period(db, learner_id)
     expiry = premium_expiry(db, learner_id)
     review_used, avatars_used = _premium_usage(db, period) if expiry else (0, 0)
     wallet = db.get(m.AITokenWallet, learner_id)
     purchased = wallet.balance_tokens if wallet else 0
-    limit = max(period.included_token_limit, settings.premium_lesson_tokens) if expiry else period.included_token_limit
+    limit = _reading_token_limit(period, bool(expiry))
     used = period.included_tokens_used
     remaining = max(0, limit - used)
     percent = min(100, round(used * 100 / limit)) if limit else 100
@@ -114,7 +120,7 @@ def reserve_usage(
         review_used, avatars_used = _premium_usage(db, period)
         total_left = (estimate if avatars_used < settings.premium_daily_avatars else 0) if feature == AVATAR_FEATURE else settings.premium_review_tokens - review_used
     else:
-        limit = max(period.included_token_limit, settings.premium_lesson_tokens) if premium_expiry(db, learner.id) else period.included_token_limit
+        limit = _reading_token_limit(period, bool(premium_expiry(db, learner.id)))
         total_left = limit - period.included_tokens_used
     if total_left <= 0:
         raise HTTPException(403, {"code": "AI_TOKEN_LIMIT_REACHED", "message": "This AI feature has reached its daily allowance.", "details": {"period_end": period.period_end.isoformat(), "available_tokens": 0}})
@@ -155,8 +161,7 @@ def settle_usage(db: Session, event: m.AIUsageEvent, input_tokens: int, output_t
     event.model = model
     event.status = "succeeded" if success else "failed"
     if event.feature not in (*REVIEW_FEATURES, AVATAR_FEATURE):
-        limit = (max(period.included_token_limit, settings.premium_lesson_tokens)
-                 if premium_expiry(db, event.learner_id) else period.included_token_limit)
+        limit = _reading_token_limit(period, bool(premium_expiry(db, event.learner_id)))
     else:
         limit = 0
     for threshold in THRESHOLDS:

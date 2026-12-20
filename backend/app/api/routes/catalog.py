@@ -1,15 +1,23 @@
+import asyncio
+from collections import defaultdict
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import Field
 from sqlalchemy import false, func, select, exists
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, load_only, selectinload
 from typing import Literal
 from app import models as m
-from app.services.course_concepts import course_concepts
+from app.services.course_concepts import course_concepts, path_memberships
 from app.database.session import get_db
 from app.api.routes.quiz_challenges import current_learner
-from app.api.dependencies import page, topic_detail
+from app.api.dependencies import page, topic_detail, topic_details
 from app.services.course_assets import asset_url
 from app.services.certification_roadmaps import roadmap_responses
+from app.schemas.common import RequestModel
+from app.services.course_preview import (
+    answer_guest_question, guest_network_key, guest_questions_remaining,
+    opening_page, preview_ai_available, release_guest_question, reserve_guest_question,
+)
 from app.services.catalog_visibility import (
     expired_catalog_items,
     expired_credential_condition,
@@ -36,7 +44,7 @@ def providers(db: Session = Depends(get_db)):
 
 
 @router.get("/api/v1/catalog", tags=["catalog"])
-def learning_catalog(actor=Depends(current_learner), db: Session = Depends(get_db)):
+def learning_catalog(actor=Depends(current_learner), db: Session = Depends(get_db), *, include_content: bool = True):
     """Return the learner catalog in one request for the browse screen."""
     provider_rows = db.scalars(select(m.Provider).order_by(m.Provider.name)).all()
     paths = db.scalars(
@@ -44,40 +52,49 @@ def learning_catalog(actor=Depends(current_learner), db: Session = Depends(get_d
         .where(published_course_condition())
         .order_by(m.CertificationPath.position, m.CertificationPath.name)
     ).all()
-    result = []
-    for path in paths:
-        detail = path_detail(path.id, db)
+    path_ids = [path.id for path in paths]
+    memberships = _path_topics(db, path_ids, include_content=include_content)
+    topics_by_id = topic_details(db, (topic for rows in memberships.values() for _, topic in rows),
+                                 include_content=include_content)
+    credentials = _path_credentials_by_id(db, path_ids)
+    assets_by_path = defaultdict(list)
+    if path_ids:
         assets = db.scalars(
             select(m.CertificationAsset)
-            .where(m.CertificationAsset.certification_path_id == path.id)
+            .where(m.CertificationAsset.certification_path_id.in_(path_ids))
             .order_by(
+                m.CertificationAsset.certification_path_id,
                 m.CertificationAsset.is_primary.desc(),
                 m.CertificationAsset.created_at,
                 m.CertificationAsset.id,
             )
-        ).all()
-        detail["provider_name"] = path.provider.name
-        detail["assets"] = [
-            {
+        )
+        for asset in assets:
+            assets_by_path[asset.certification_path_id].append({
                 "id": str(asset.id),
                 "asset_type": asset.asset_type,
                 "public_url": asset_url(asset),
                 "alt_text": asset.alt_text,
                 "is_primary": asset.is_primary,
                 "mime_type": asset.mime_type,
-            }
-            for asset in assets
-        ]
-        result.append(detail)
+            })
+    provider_names = {provider.id: provider.name for provider in provider_rows}
     return {
         "providers": [{"id": item.id, "name": item.name} for item in provider_rows],
-        "paths": result,
+        "paths": [
+            {
+                **_path_response(path, memberships[path.id], credentials[path.id], topics_by_id),
+                "provider_name": provider_names[path.provider_id],
+                "assets": assets_by_path[path.id],
+            }
+            for path in paths
+        ],
     }
 
 
 @router.get("/api/v1/public/catalog", tags=["catalog"])
 def public_learning_catalog(db: Session = Depends(get_db)):
-    """Course discovery metadata only; lessons and learning content require sign in."""
+    """Course discovery metadata without lesson bodies."""
     paths = db.execute(select(m.CertificationPath, m.Provider.name,
         select(func.count()).select_from(m.PathTopic).where(
             m.PathTopic.path_id == m.CertificationPath.id).scalar_subquery().label('topic_count'))
@@ -112,6 +129,64 @@ def public_learning_catalog(db: Session = Depends(get_db)):
         'image_alt': cover_by_path[path.id].alt_text if path.id in cover_by_path else path.name,
         'credentials': credentials_by_path.get(path.id, [])}
         for path, provider, count in paths]}
+
+
+class GuestPreviewQuestion(RequestModel):
+    question: str = Field(min_length=1, max_length=500)
+
+
+@router.get("/api/v1/public/courses/{path_id}/preview", tags=["catalog"])
+def public_course_preview(path_id: str, request: Request, response: Response, db: Session = Depends(get_db)):
+    course, topic = opening_page(db, path_id)
+    lesson = None
+    if topic is not None:
+        memberships = path_memberships(db, course.id)
+        section, count = next((
+            (title or concept.title, len(ids))
+            for concept in course_concepts(memberships)
+            for title, ids in concept.sections.items()
+            if topic.id in ids
+        ), (None, len(memberships)))
+        detail = topic_detail(db, topic)
+        lesson = {
+            field: detail[field] for field in (
+                "id", "title", "duration_minutes", "summary", "example", "content_html", "terms", "documentation_links",
+            )
+        }
+        lesson.update(section=section, section_topic_count=count)
+    key = guest_network_key(request)
+    available = topic is not None and key is not None and preview_ai_available()
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        "id": course.id, "name": course.name, "description": course.description,
+        "provider": course.provider.name, "level": course.level, "hours": course.estimated_hours,
+        "credentials": [{"name": entry["name"], "code": entry["exam_code"]} for entry in _path_credentials(db, course.id)],
+        "lesson": lesson,
+        "ai_available": available, "ai_remaining": guest_questions_remaining(db, key) if available and key else 0,
+    }
+
+
+@router.post("/api/v1/public/courses/{path_id}/preview/ask", tags=["ai"])
+async def ask_public_course_preview(
+    path_id: str, payload: GuestPreviewQuestion, request: Request, response: Response,
+    db: Session = Depends(get_db),
+):
+    _, topic = opening_page(db, path_id)
+    if topic is None:
+        raise HTTPException(404, "This course does not have a published opening lesson.")
+    key = guest_network_key(request)
+    if key is None or not preview_ai_available():
+        raise HTTPException(503, "The guest AI tutor is temporarily unavailable.")
+    reserve_guest_question(db, key)
+    try:
+        answer = await answer_guest_question(topic, payload.question)
+    except (Exception, asyncio.CancelledError):
+        db.rollback()
+        release_guest_question(db, key)
+        raise
+    remaining = guest_questions_remaining(db, key)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"answer": answer, "remaining": remaining}
 
 
 @router.get("/api/v1/certification-journeys", tags=["catalog"], response_model=list[JourneyResponse])
@@ -340,12 +415,29 @@ def path_detail(path_id: str, db: Session = Depends(get_db)):
     ) if path else None
     if not path or not path.is_published or has_linked_credential is None:
         raise HTTPException(404, "Path not found")
-    rows = db.execute(
+    rows = _path_topics(db, [path_id])[path_id]
+    return _path_response(path, rows, _path_credentials(db, path_id), topic_details(db, (topic for _, topic in rows)))
+
+
+def _path_topics(db: Session, path_ids: list[str], *, include_content: bool = True):
+    memberships = defaultdict(list)
+    if not path_ids:
+        return memberships
+    query = (
         select(m.PathTopic, m.Topic)
         .join(m.Topic, m.Topic.id == m.PathTopic.topic_id)
-        .where(m.PathTopic.path_id == path_id)
-        .order_by(m.PathTopic.position)
-    ).all()
+        .where(m.PathTopic.path_id.in_(path_ids))
+        .order_by(m.PathTopic.path_id, m.PathTopic.position)
+    )
+    if not include_content:
+        query = query.options(load_only(m.Topic.id, m.Topic.slug, m.Topic.title, m.Topic.duration_minutes,
+            m.Topic.summary, m.Topic.example, m.Topic.simple_explanation, m.Topic.simple_example))
+    for membership, topic in db.execute(query):
+        memberships[membership.path_id].append((membership, topic))
+    return memberships
+
+
+def _path_response(path, memberships, credentials, topics):
     return {
         "id": path.id,
         "provider_id": path.provider_id,
@@ -356,31 +448,38 @@ def path_detail(path_id: str, db: Session = Depends(get_db)):
         "estimated_hours": path.estimated_hours,
         "position": path.position,
         "is_published": path.is_published,
-        "credentials": _path_credentials(db, path_id),
-        "concepts": [concept.public() for concept in course_concepts([pt for pt, _ in rows])],
+        "credentials": credentials,
+        "concepts": [concept.public() for concept in course_concepts([pt for pt, _ in memberships])],
         "topics": [
             {
-                **topic_detail(db, t),
+                **topics[t.id],
                 "position": pt.position,
                 "is_required": pt.is_required,
                 "placement": pt.placement,
             }
-            for pt, t in rows
+            for pt, t in memberships
         ],
     }
 
 
 def _path_credentials(db: Session, path_id: str) -> list[dict]:
-    rows = db.execute(
-        select(m.Credential, m.CredentialCategory.provider_id, m.Provider.name)
-        .join(m.PathCredential, m.PathCredential.credential_id == m.Credential.id)
+    return _path_credentials_by_id(db, [path_id])[path_id]
+
+
+def _path_credentials_by_id(db: Session, path_ids: list[str]):
+    credentials = defaultdict(list)
+    if not path_ids:
+        return credentials
+    for path_id, credential, provider_id, provider_name in db.execute(
+        select(m.PathCredential.path_id, m.Credential, m.CredentialCategory.provider_id, m.Provider.name)
+        .select_from(m.PathCredential)
+        .join(m.Credential, m.Credential.id == m.PathCredential.credential_id)
         .join(m.CredentialCategory, m.CredentialCategory.id == m.Credential.category_id)
         .join(m.Provider, m.Provider.id == m.CredentialCategory.provider_id)
-        .where(m.PathCredential.path_id == path_id)
-        .order_by(m.PathCredential.position, m.Credential.name)
-    ).all()
-    return [
-        {
+        .where(m.PathCredential.path_id.in_(path_ids))
+        .order_by(m.PathCredential.path_id, m.PathCredential.position, m.Credential.name)
+    ):
+        credentials[path_id].append({
             "id": credential.id,
             "provider_id": provider_id,
             "provider_name": provider_name,
@@ -388,9 +487,8 @@ def _path_credentials(db: Session, path_id: str) -> list[dict]:
             "name": credential.name,
             "official_url": credential.url,
             "status": credential.status,
-        }
-        for credential, provider_id, provider_name in rows
-    ]
+        })
+    return credentials
 
 
 @router.get("/api/v1/topics/{topic_id}", tags=["catalog"], response_model=TopicResponse, dependencies=[Depends(current_learner)])

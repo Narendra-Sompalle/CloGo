@@ -1,5 +1,6 @@
 import base64
 from datetime import datetime,timezone
+from unittest.mock import patch
 from uuid import UUID
 import pytest
 from fastapi import FastAPI
@@ -9,6 +10,8 @@ from app.api.routes import auth,coins,learner_follows,learner_appearance
 from app.api.middleware import protect_cookie_writes
 from app.core.config import settings
 from app.database.session import get_db
+from app.schemas.auth import EmailSignupResponse, TERMS_VERSION
+from app.services import coins as coin_service
 from test_learner_appearance import png,appearance
 
 @pytest.fixture
@@ -23,9 +26,17 @@ def client(db_factory,monkeypatch):
     with TestClient(app,base_url='http://localhost',headers={'Origin':'http://localhost:5173'}) as client:yield client
 
 def signup(client,name):
-    response=client.post('/api/v1/auth/signup',json={'email':name+'@example.test','display_name':name,'password':'Example-password-123!'})
-    assert response.status_code==201
-    return response.json()['user']['learner_id'],client.get('/api/v1/learner-profiles/me').json()['profile_key']
+    email = f'{name.lower()}@example.test'
+    mail_result = EmailSignupResponse(email=email, expires_in_seconds=600, resend_after_seconds=60)
+    with patch('app.services.email_signup._send_code', return_value=mail_result) as send_code:
+        pending = client.post('/api/v1/auth/signup', json={
+            'email': email, 'display_name': name, 'password': 'Example-password-123!',
+            'accepted_terms': True, 'terms_version': TERMS_VERSION,
+        })
+    assert pending.status_code == 202, pending.text
+    response = client.post('/api/v1/auth/signup/verify', json={'email': email, 'code': send_code.call_args.args[2]})
+    assert response.status_code == 201, response.text
+    return response.json()['user']['learner_id'], client.get('/api/v1/learner-profiles/me').json()['profile_key']
 
 def test_all_rankings_supply_image_references_without_exposing_private_artwork(client,db_factory):
     first,key=signup(client,'First');saved=appearance()
@@ -34,7 +45,11 @@ def test_all_rankings_supply_image_references_without_exposing_private_artwork(c
     with db_factory() as db:
         db.add(m.Provider(id='avatar-provider',slug='avatar-provider',name='Provider'));db.flush()
         db.add(m.CertificationPath(id='avatar-path',provider_id='avatar-provider',slug='avatar-path',name='Path',level='beginner',description='',estimated_hours=1,is_published=True));db.flush()
-        for person in (first,second):db.add(m.LearnerPath(learner_id=UUID(person),path_id='avatar-path'))
+        for person in (first, second):
+            learner_id = UUID(person)
+            db.add(m.LearnerPath(learner_id=learner_id, path_id='avatar-path'))
+            wallet = coin_service.ensure_wallet(db, learner_id)
+            coin_service.entry(db, wallet, 'section_completed', f'avatar-path:{person}', balance=15, earned=15, course_id='avatar-path')
         db.commit()
     for query in ('','?period=daily&timezone=Asia/Calcutta','?course_id=avatar-path'):
         board=client.get('/api/v1/coins/leaderboard'+query);assert board.status_code==200,board.text

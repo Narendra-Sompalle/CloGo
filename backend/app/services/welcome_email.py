@@ -8,11 +8,11 @@ def send_welcome_email(email: str, display_name: str | None) -> None:
     send_branded_email(
         email,
         display_name,
-        subject="Welcome to Cloud Learning!",
-        body="Your Cloud Learning account is ready. Explore certification paths, study at your "
+        subject="Welcome to CloGo!",
+        body="Your CloGo account is ready. Explore certification paths, study at your "
              "own pace, and track your progress as you go.",
         action_label="Start learning",
         action_url=settings.oauth_frontend_url,
-        footer="You received this email because a Cloud Learning account was created with this "
+        footer="You received this email because a CloGo account was created with this "
                "address. If you didn't create an account, you can ignore this message.",
     )

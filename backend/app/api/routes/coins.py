@@ -176,10 +176,8 @@ def public_leaderboard(response: Response, limit: int = Query(20, ge=1, le=50),
     today = datetime.now(timezone.utc).astimezone(zone).date()
     start = datetime.combine(today, datetime.min.time(), zone).astimezone(timezone.utc)
     end = datetime.combine(today + timedelta(days=1), datetime.min.time(), zone).astimezone(timezone.utc)
-    daily_earnings = select(m.CoinTransaction.learner_id,
-        func.sum(m.CoinTransaction.earned_delta).label('earned'))\
-        .where(m.CoinTransaction.currency_version == 2,
-            m.CoinTransaction.created_at >= start, m.CoinTransaction.created_at < end)\
+    daily_earnings = coins.leaderboard_earnings()\
+        .where(m.CoinTransaction.created_at >= start, m.CoinTransaction.created_at < end)\
         .group_by(m.CoinTransaction.learner_id)\
         .having(func.sum(m.CoinTransaction.earned_delta) > 10).subquery()
     rows = db.execute(select(m.Learner.id, m.Learner.profile_key, m.Learner.is_demo,

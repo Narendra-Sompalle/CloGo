@@ -1,11 +1,11 @@
-const CACHE = 'cloudpath-app-shell-v2'
+const CACHE = 'cloudpath-app-shell-v3'
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE)
     const response = await fetch('./index.html', { cache: 'reload' })
     await cache.put('./index.html', response.clone())
     const html = await response.text()
-    const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|webmanifest))"/g)].map(match => match[1])
+    const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|webmanifest|png))"/g)].map(match => match[1])
     await Promise.all(assets.map(async url => { try { const asset = await fetch(url); if (asset.ok) await cache.put(url, asset) } catch { /* Install can still cache the available shell files. */ } }))
     await self.skipWaiting()
   })())
@@ -21,7 +21,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(request).then(response => { const copy = response.clone(); void caches.open(CACHE).then(cache => cache.put('./index.html', copy)); return response }).catch(async () => (await caches.match('./index.html')) || Response.error()))
     return
   }
-  if (url.pathname.includes('/assets/')) {
+  if (url.pathname.includes('/assets/') || url.pathname === '/clogo-icon-192.png') {
     event.respondWith(fetch(request).then(response => { if (response.ok) void caches.open(CACHE).then(cache => cache.put(request, response.clone())); return response }).catch(async () => (await caches.match(request)) || Response.error()))
   }
 })

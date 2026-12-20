@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { assetUrl, getLearnerCatalog, getProgress, getSavedTopics, getTopic, pathTitle, pathTopics, toggleSavedTopic, updateTopicProgress } from '@/services/api'
+import { assetUrl, getLearnerCatalog, getProgress, getSavedTopics, getTopic, markTopicRead, pathTitle, pathTopics, toggleSavedTopic, updateTopicProgress, type LearnerProgress } from '@/services/api'
+import { conceptSection } from '@/domain/course-progress'
 import type { CatalogPath, CatalogTopic } from '@/types/catalog'
 import { useAuth } from '@/contexts/AuthContext'
 import { accountScoped } from '@/components/accountScoped'
@@ -18,6 +19,9 @@ function LessonScreen() {
   const router = useRouter(), { user } = useAuth(), width = useAppWidth()
   const [articleWidth, setArticleWidth] = useState(width - 42)
   const [path, setPath] = useState<CatalogPath | null>(null), [topic, setTopic] = useState<CatalogTopic | null>(null)
+  const [progress, setProgress] = useState<LearnerProgress | null>(null)
+  const [finishing, setFinishing] = useState(false)
+  const readingRequest = useRef(false)
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [status, setStatus] = useState('')
   const [saved, setSaved] = useState(false), [bookmarked, setBookmarked] = useState(false), [savingBookmark, setSavingBookmark] = useState(false)
   const [revision, setRevision] = useState(0), [reading, setReading] = useState(0), [botOpen, setBotOpen] = useState(false)
@@ -27,14 +31,15 @@ function LessonScreen() {
   useEffect(() => {
     const ticket = ++generation.current
     let live = true
-    setError(''); setNotice(''); setPath(null); setTopic(null); setSaved(false); setBookmarked(false); setSavingBookmark(false); setReading(0); setBotOpen(false); setQuestion(undefined)
+    setError(''); setNotice(''); setPath(null); setTopic(null); setProgress(null); setFinishing(false); setSaved(false); setBookmarked(false); setSavingBookmark(false); setReading(0); setBotOpen(false); setQuestion(undefined)
+    readingRequest.current = false
     scroll.current?.scrollTo({ y: 0, animated: false })
     if (!user) { setError('Sign in to access course lessons.'); return () => { live = false } }
     void Promise.all([getLearnerCatalog(), getTopic(topicId), getProgress(user.learner_id)]).then(async ([paths, detail, progress]) => {
       if (!live) return
       const course = paths.find(item => item.id === pathId)
       if (!course || !pathTopics(course).some(item => item.id === topicId)) throw new Error('This lesson is not available in the selected course.')
-      setPath(course); setTopic(detail)
+      setPath(course); setTopic(detail); setProgress(progress)
       const currentStatus = progress.topic_status[`${pathId}:${topicId}`]
       setStatus(currentStatus === 'mastered' ? 'Mastered' : currentStatus === 'needs_review' ? 'Needs review' : 'Reading')
       // Reading never grants mastery or downgrades an existing reviewed topic.
@@ -49,6 +54,29 @@ function LessonScreen() {
   const prompts = useMemo(() => studyPrompts(topic?.title ?? ''), [topic?.title])
   const topics = path ? pathTopics(path) : [], topicIndex = topics.findIndex(item => item.id === topicId)
   const nextTopic = topics[topicIndex + 1]
+  const assessment = path ? conceptSection(path, topicId) : undefined
+  const nextUnread = assessment?.topicIds.find(id => id !== topicId &&
+    progress?.topic_status[`${pathId}:${id}`] !== 'mastered' && !progress?.read_topics?.includes(`${pathId}:${id}`))
+  const continueLabel = nextUnread ? 'Continue reading' : assessment ? 'Take concept quiz' : 'Take topic quiz'
+  const continueLesson = async () => {
+    const openQuiz = () => router.push({ pathname: '/quiz/[pathId]/[topicId]', params: { pathId, topicId } })
+    if (!assessment) { openQuiz(); return }
+    if (!user || readingRequest.current) return
+    const ticket = generation.current
+    readingRequest.current = true
+    setFinishing(true)
+    setNotice('')
+    try {
+      await markTopicRead(user.learner_id, pathId, topicId)
+      if (generation.current !== ticket) return
+      if (nextUnread) router.replace({ pathname: '/lesson/[pathId]/[topicId]', params: { pathId, topicId: nextUnread } })
+      else openQuiz()
+    } catch (failure) {
+      if (generation.current === ticket) setNotice(failure instanceof Error ? failure.message : 'Could not save your reading progress.')
+    } finally {
+      if (generation.current === ticket) { readingRequest.current = false; setFinishing(false) }
+    }
+  }
   const ask = (text: string) => { setQuestion({ id: ++questionId.current, text }); setBotOpen(true) }
   const toggleBookmark = async () => {
     if (!user || savingBookmark) return
@@ -94,7 +122,12 @@ function LessonScreen() {
       </ScrollView>
       {topic && !error ? <LessonStudyBot key={`${pathId}:${topicId}`} pathId={pathId} topicId={topicId} topicTitle={topic.title} open={botOpen} initialQuestion={question} onOpen={() => setBotOpen(true)} onClose={closeBot}/> : null}
     </View>
-    {topic && !error ? <View style={s.footer}><Pressable accessibilityRole="button" accessibilityLabel="Take topic quiz" onPress={() => router.push({ pathname: '/quiz/[pathId]/[topicId]', params: { pathId, topicId } })} style={s.primary}><Icon name="check" size={18} color="#FFFFFF"/><Text style={s.primaryText}>Take topic quiz</Text><Text style={s.primaryText}>→</Text></Pressable>{status === 'Mastered' && nextTopic ? <Pressable accessibilityRole="button" onPress={() => router.replace({ pathname: '/lesson/[pathId]/[topicId]', params: { pathId, topicId: nextTopic.id } })} style={s.nextTopic}><Text style={s.helpText}>Continue to next topic →</Text></Pressable> : null}</View> : null}
+    {topic && !error ? <View style={s.footer}>
+      <Pressable accessibilityRole="button" accessibilityLabel={continueLabel} disabled={finishing} onPress={() => void continueLesson()} style={s.primary}>
+        {finishing ? <ActivityIndicator color="#FFFFFF"/> : <><Icon name="check" size={18} color="#FFFFFF"/><Text style={s.primaryText}>{continueLabel}</Text><Text style={s.primaryText}>→</Text></>}
+      </Pressable>
+      {!assessment && status === 'Mastered' && nextTopic ? <Pressable accessibilityRole="button" onPress={() => router.replace({ pathname: '/lesson/[pathId]/[topicId]', params: { pathId, topicId: nextTopic.id } })} style={s.nextTopic}><Text style={s.helpText}>Continue to next topic →</Text></Pressable> : null}
+    </View> : null}
   </SafeAreaView>
 }
 const s = StyleSheet.create({

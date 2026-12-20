@@ -42,7 +42,7 @@ def _message(
         )
     message.set_content(
         f"{greeting}\n\n{body}\n\n{text_action}"
-        f"The Cloud Learning team\n\n{footer}\n"
+        f"The CloGo team\n\n{footer}\n"
     )
     message.add_alternative(f"""\
 <!doctype html>
@@ -53,7 +53,7 @@ def _message(
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"
              style="max-width:560px;background:#ffffff;border:1px solid #dce4ee;border-radius:16px;">
         <tr><td style="padding:28px 28px 0;color:#234f8a;font-size:16px;font-weight:bold;">
-          Cloud Learning
+          CloGo
         </td></tr>
         <tr><td style="padding:16px 28px 28px;font-size:16px;line-height:1.6;">
           <h1 style="margin:0 0 16px;color:#182c46;font-size:26px;line-height:1.25;">
@@ -62,7 +62,7 @@ def _message(
           <p style="margin:0 0 12px;">{escape(greeting)}</p>
           <p style="margin:0 0 22px;">{escape(body)}</p>
           {html_action}
-          <p style="margin:24px 0 0;">The Cloud Learning team</p>
+          <p style="margin:24px 0 0;">The CloGo team</p>
         </td></tr>
         <tr><td style="padding:18px 28px;border-top:1px solid #dce4ee;color:#526278;
                        font-size:13px;line-height:1.5;">
@@ -95,6 +95,14 @@ def _send_brevo(message: EmailMessage, sender: Address, recipient: Address, api_
     return True
 
 
+def email_delivery_configured() -> bool:
+    if settings.brevo_api_key or settings.brevo_from_email:
+        return bool(settings.brevo_api_key and settings.brevo_api_key.get_secret_value().strip()
+                    and (settings.brevo_from_email or "").strip())
+    return bool((settings.smtp_host or "").strip() and (settings.smtp_username or "").strip()
+                and settings.smtp_app_password and settings.smtp_app_password.get_secret_value())
+
+
 def send_branded_email(
     email: str,
     display_name: str | None,
@@ -124,7 +132,7 @@ def send_branded_email(
             return False
 
     try:
-        sender = Address(display_name="Cloud Learning", addr_spec=from_email)
+        sender = Address(display_name="CloGo", addr_spec=from_email)
         recipient = Address(addr_spec=email)
         message = _message(sender, recipient, display_name, subject=subject, body=body,
                            action_label=action_label, action_url=action_url, footer=footer)

@@ -57,16 +57,22 @@ def test_daily_includes_local_midnight_but_excludes_previous_and_next_days(db_fa
         assert tomorrow['date'] == '2026-11-14' and tomorrow['my_earned'] == 200
 
 
-def test_daily_ties_and_zero_earnings_still_show_the_learner_position(db_factory, bank):
+def test_daily_excludes_zero_earnings_and_preserves_ties(db_factory, bank):
     actors, _ = bank
     now = datetime(2026, 11, 13, 10, tzinfo=timezone.utc)
     with db_factory() as db:
         actor = db.get(m.Learner, actors[0])
         empty = coins.leaderboard(db, actor, COURSE, 25, 0, 'daily', 'UTC', now)
-        assert empty['my_rank'] == 1 and empty['my_earned'] == 0
-        record(db, actors[0], 30, now); record(db, actors[1], 30, now); db.commit()
+        assert empty['items'] == [] and empty['my_rank'] is None and empty['my_earned'] == 0
+        record(db, actors[1], 30, now)
+        db.commit()
+        first_page = coins.leaderboard(db, actor, None, 1, 0, 'daily', 'UTC', now)
+        assert [row['display_name'] for row in first_page['items']] == ['Sam']
+        assert first_page['my_rank'] is None and first_page['next_offset'] is None
+        record(db, actors[0], 30, now)
+        db.commit()
         tied = coins.leaderboard(db, actor, COURSE, 25, 0, 'daily', 'UTC', now)
-        assert [row['rank'] for row in tied['items']] == [1, 1, 2]
+        assert [row['rank'] for row in tied['items']] == [1, 1]
 
 
 @pytest.mark.parametrize('now,hours', [
@@ -108,7 +114,7 @@ def test_period_and_timezone_query_contract_keeps_course_permissions(db_factory,
             assert daily.status_code == 200
             result = daily.json()
             assert result['period'] == 'daily' and result['timezone'] == 'Asia/Kolkata'
-            assert result['my_rank'] == 1 and result['my_earned'] == 0
+            assert result['my_rank'] is None and result['my_earned'] == 0 and result['items'] == []
             start = datetime.fromisoformat(result['window_start'])
             assert start.hour == 18 and start.minute == 30
             assert client.get('/api/v1/coins/leaderboard', params={'course_id': COURSE}).json()['period'] == 'overall'
@@ -145,7 +151,7 @@ def test_global_earnings_sum_all_courses_once_and_keep_challenges_course_scoped(
         assert not any(str(key) in json.dumps(overall) for key in actors)
         daily = coins.leaderboard(db, actor, None, 25, 0, 'daily', 'Asia/Calcutta', now)
         assert daily['my_earned'] == 330 and daily['my_rank'] == 1
-        assert len(daily['items']) == 3
+        assert len(daily['items']) == 2
         course = coins.leaderboard(db, actor, COURSE, 25, 0, now=now)
         assert course['my_earned'] == 130 and course['my_rank'] == 2
         assert course['scope'] == 'course'
@@ -169,7 +175,7 @@ def test_overall_ranks_current_bucket_including_welcome_and_purchases_not_lifeti
         assert overall['my_earned'] == 60
         assert overall['items'][0]['display_name'] == 'Sam'
         assert overall['items'][0]['score'] == 630
-        assert overall['items'][0]['level'] == 'Bronze'  # Purchases do not increase level.
+        assert overall['items'][0]['level'] == 'Starter'  # Purchases do not increase level.
         assert db.scalars(select(m.CoinReward)).all() == []
         daily = coins.leaderboard(db, actor, None, 25, 0, 'daily', 'UTC', now)
         assert daily['metric'] == 'earned' and daily['my_score'] == 60 and daily['my_rank'] == 1
@@ -195,6 +201,14 @@ def test_overall_ties_use_bucket_coins_and_new_wallets_have_the_welcome_balance(
         assert board['my_score'] == 100 and board['my_rank'] == 1
         assert board['my_earned'] == 0
         assert all(row['score'] == 100 and row['rank'] == 1 for row in board['items'])
+        record(db, actor.id, 30, datetime.now(timezone.utc))
+        wallet = coins.ensure_wallet(db, actor.id)
+        coins.entry(db, wallet, 'reserve', 'reserve-full-wallet', reserved=wallet.balance)
+        db.commit()
+        board = coins.leaderboard(db, actor, None, 2, 0)
+        assert board['my_rank'] is None and board['my_score'] == 0 and board['my_earned'] == 30
+        assert len(board['items']) == 2 and all(row['score'] == 100 for row in board['items'])
+        assert board['next_offset'] is None
 
 
 def test_overall_returns_expired_reservations_before_ranking_like_the_header_wallet(db_factory, bank):
@@ -204,7 +218,7 @@ def test_overall_returns_expired_reservations_before_ranking_like_the_header_wal
         actor, _, challenge = draft(db, actors, question_bank)
         challenge.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         db.commit()
-        assert db.get(m.CoinWallet, actor.id).reserved == 50
+        assert db.get(m.CoinWallet, actor.id).reserved == challenge.question_count * coins.PER_QUESTION
         result = coins.leaderboard(db, actor, None, 25, 0)
         assert challenge.status == 'expired'
         assert result['my_score'] == coins.snapshot(db, actor.id)['available'] == 100
@@ -244,5 +258,5 @@ def test_global_api_requires_auth_but_does_not_require_course_selection(db_facto
             daily = client.get('/api/v1/coins/leaderboard', params={'period': 'daily', 'timezone': 'Asia/Calcutta'})
             assert daily.status_code == 200
             assert daily.json()['timezone'] == 'Asia/Calcutta'
-            assert daily.json()['my_rank'] == 1
+            assert daily.json()['my_rank'] is None and daily.json()['items'] == []
             assert client.get('/api/v1/coins/leaderboard', params={'period': 'daily', 'timezone': 'Invalid/Zone'}).status_code == 422

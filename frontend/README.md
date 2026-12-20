@@ -1,4 +1,4 @@
-# Cloudpath learning MVP
+# CloGo web app
 
 A learning frontend for cloud certification paths, lessons, quizzes, learner progress, and certification journeys. During local development, Vite proxies API requests to `VITE_API_BASE_URL` (default: `http://localhost:8000`) to avoid browser CORS issues. The API docs are available at `{BASE_URL}/docs`.
 

@@ -185,7 +185,7 @@ def test_course_certificate_drives_curated_recommendations_and_filters_earned_cr
         db.add(category)
         db.flush()
         source = m.Credential(category_id=category.id, code="CLOUDPATH-FOUNDATIONS",
-            name="Cloudpath Cloud Foundations", position=0, status="current")
+            name="CloGo Cloud Foundations", position=0, status="current")
         next_credential = m.Credential(category_id=category.id, code="NEXT-101",
             name="Next Credential", position=1, status="current")
         already_earned = m.Credential(category_id=category.id, code="EARNED-202",
@@ -196,7 +196,7 @@ def test_course_certificate_drives_curated_recommendations_and_filters_earned_cr
         db.add_all([
             m.CredentialRecommendation(source_credential_id=source.id,
                 recommended_credential_id=next_credential.id, position=0,
-                rationale="Builds on the Cloudpath course foundations."),
+                rationale="Builds on the CloGo course foundations."),
             m.CredentialRecommendation(source_credential_id=source.id,
                 recommended_credential_id=already_earned.id, position=1,
                 rationale="This credential is already recorded."),
@@ -217,5 +217,5 @@ def test_course_certificate_drives_curated_recommendations_and_filters_earned_cr
     assert [row["exam_code"] for row in recommendations] == ["NEXT-101"]
     assert recommendations[0]["basis"] == "completed_cloudpath_course"
     assert recommendations[0]["based_on_course_certificate"]["course_title"] == "Cloud Foundations"
-    assert "Cloudpath course certificate" in recommendations[0]["rationale"]
-    assert "Builds on the Cloudpath course foundations." in recommendations[0]["rationale"]
+    assert "CloGo course certificate" in recommendations[0]["rationale"]
+    assert "Builds on the CloGo course foundations." in recommendations[0]["rationale"]

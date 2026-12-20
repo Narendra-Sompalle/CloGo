@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -143,6 +143,51 @@ def test_exam_catalog_and_exam_mode_start_hide_correct_answers(db_factory):
         and all(not hasattr(option, "is_correct") for option in question.options)
         for question in response.questions
     )
+
+
+def test_guest_attempt_is_limited_and_owned_by_the_starting_browser(db_factory, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.core.config import settings
+    from app.database.session import get_db
+    from app.main import create_app
+
+    _, _, exam_id, _, questions = seed_practice_bank(db_factory)
+    monkeypatch.setattr(settings, "public_writes_enabled", True)
+    app = create_app()
+
+    def test_db():
+        with db_factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = test_db
+    args = {"base_url": "http://localhost:5173", "headers": {"Origin": "http://localhost:5173"},
+            "client": ("198.51.100.3", 50000)}
+    browser = TestClient(app, **args)
+    other_browser = TestClient(app, **args)
+    prefix = "/api/v1/public/practice"
+    assert browser.get(f"{prefix}/availability").json() == {"available": True}
+    started = browser.post(f"{prefix}/{exam_id}/start")
+    assert started.status_code == 201
+    attempt = started.json()
+    assert len(attempt["questions"]) == len(questions)
+    assert "is_correct" not in attempt["questions"][0]["options"][0]
+
+    first = attempt["questions"][0]
+    payload = {"answers": [{"question_id": first["id"], "selected_option_id": first["options"][0]["id"]}]}
+    checkpoint = f"{prefix}/{attempt['id']}/checkpoint"
+    submit = f"{prefix}/{attempt['id']}/submit"
+    assert browser.put(checkpoint, json=payload).json() == {"accepting_answers": True}
+    assert other_browser.post(submit, json=payload).status_code == 404
+    result = browser.post(submit, json=payload).json()
+    assert result["score"] == 1 and result["answers"] == []
+    assert browser.post(submit, json=payload).json() == result
+
+    assert other_browser.get(f"{prefix}/availability").json() == {"available": False}
+    denied = other_browser.post(f"{prefix}/{exam_id}/start")
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "guest_practice_limit"
+    with db_factory() as db:
+        assert db.get(m.PracticeTestAttempt, UUID(attempt["id"])).learner_id is None
 
 
 def test_learning_mode_uses_only_mastered_topics_and_submit_is_idempotent(db_factory):

@@ -1,10 +1,11 @@
 {
   "expo": {
-    "name": "Cloudpath Learning",
+    "name": "CloGo",
     "slug": "cloudpath-mobile",
     "scheme": "cloudpath",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/clogo-icon.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "plugins": [
@@ -21,6 +22,9 @@
     },
     "android": {
       "package": "com.cloudpath.learning"
+    },
+    "web": {
+      "favicon": "./assets/clogo-icon.png"
     }
   }
 }

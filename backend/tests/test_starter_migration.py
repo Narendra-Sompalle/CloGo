@@ -11,7 +11,6 @@ from sqlalchemy.orm import sessionmaker
 from app import models as m
 from app.database.base import Base
 from app.services import coins
-from app.services.currency_exchange import exchange
 from test_quiz_challenges import seed_bank
 
 
@@ -43,7 +42,7 @@ def migrated_db():
         engine.dispose()
 
 
-def test_migration_corrects_extra_grants_once_and_preserves_earned_held_and_reserved_funds(migrated_db):
+def test_migration_corrects_extra_grants_once_and_preserves_earned_and_reserved_funds(migrated_db):
     factory, actors, upgrade = migrated_db
     with factory() as db:
         wallets = coins.locked_wallets(db, actors)
@@ -52,7 +51,6 @@ def test_migration_corrects_extra_grants_once_and_preserves_earned_held_and_rese
         for index in range(3):
             coins.entry(db, wallets[actors[0]], 'login_bonus', f'extra-first-{index}', balance=100)
         coins.entry(db, wallets[actors[1]], 'topic_xp', 'earned-mastery', balance=200, earned=200)
-        exchange(db, db.get(m.Learner, actors[1]), 'xp', 'silver', 100, uuid4())
         coins.entry(db, wallets[actors[1]], 'login_bonus', 'extra-second', balance=100)
         coins.entry(db, wallets[actors[1]], 'reserve', 'existing-reservation', reserved=50)
         coins.entry(db, wallets[actors[2]], 'challenge', 'spent-third-starter', balance=-100)
@@ -64,7 +62,7 @@ def test_migration_corrects_extra_grants_once_and_preserves_earned_held_and_rese
     with factory() as db:
         first, second, third = [db.get(m.CoinWallet, key) for key in actors]
         assert (first.balance, first.earned, first.claimable_xp) == (100, 0, 0)
-        assert (second.balance, second.claimable_xp, second.silver, second.earned, second.reserved) == (200, 100, 1, 200, 50)
+        assert (second.balance, second.claimable_xp, second.earned, second.reserved) == (300, 200, 200, 50)
         assert third.balance == 0
         assert db.scalar(select(func.count()).select_from(m.CoinTransaction).where(m.CoinTransaction.kind == 'starter_adjustment')) == 2
         assert db.scalar(select(func.count()).select_from(m.CoinTransaction).where(m.CoinTransaction.kind == 'login_bonus')) == 5

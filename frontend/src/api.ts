@@ -147,7 +147,7 @@ async function streamRequest(method: 'GET' | 'POST', path: string, body: unknown
     response = await fetch(`${API_BASE_URL}${path}`, { method, credentials: 'include', cache: 'no-store', signal, headers: { ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}), Accept: 'text/event-stream' }, body: JSON.stringify(body) })
   } catch {
     if (signal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
-    throw new Error('Could not reach Cloud Learning. Check VITE_API_BASE_URL and that the service is running.')
+    throw new Error('Could not reach CloGo. Check VITE_API_BASE_URL and that the service is running.')
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => '')
@@ -161,7 +161,7 @@ async function streamRequest(method: 'GET' | 'POST', path: string, body: unknown
     } catch { /* Non-JSON error bodies are surfaced as returned by the API. */ }
     throw new ApiError(`Streaming request failed (${response.status})${code ? ` · ${code}` : ''}: ${message}`, response.status)
   }
-  if (!response.body) throw new Error('Cloud Learning did not return a readable response stream.')
+  if (!response.body) throw new Error('CloGo did not return a readable response stream.')
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
@@ -219,10 +219,10 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
   try {
     response = await fetch(`${API_BASE_URL}${path}`, { ...init, cache: init.cache ?? 'no-store', credentials: 'include', headers: { ...(init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...init.headers } })
   } catch {
-    throw new Error('Could not reach Cloud Learning. Check VITE_API_BASE_URL and that the service is running.')
+    throw new Error('Could not reach CloGo. Check VITE_API_BASE_URL and that the service is running.')
   }
   if (!response.ok) {
-    let message = `Cloud Learning returned an error (${response.status}).`
+    let message = `CloGo returned an error (${response.status}).`
     let code: string | undefined
     const fieldErrors: Record<string, string> = {}
     try {
@@ -320,8 +320,8 @@ export const api = {
   authProviders: () => apiRequest<{ providers: SocialProvider[] }>(`${v1}/auth/providers`),
   finishGoogleSignup: (termsVersion: string) =>
     apiRequest<AuthResponse>(`${v1}/auth/oauth/google/signup`, json('POST', { accepted_terms: true, terms_version: termsVersion })),
-  me: () => apiRequest<AccountUser>(`${v1}/auth/me`),
-  logout: () => apiRequest<void>(`${v1}/auth/logout`, json('POST')),
+  me: (signal?: AbortSignal) => apiRequest<AccountUser>(`${v1}/auth/me`, { signal }),
+  logout: (signal?: AbortSignal) => apiRequest<void>(`${v1}/auth/logout`, { ...json('POST'), signal }),
   changePassword: (current_password: string, new_password: string) => apiRequest<{ revoked_sessions: number }>(`${v1}/auth/password`, json('POST', { current_password, new_password })),
   revokeOtherSessions: () => apiRequest<{ revoked_sessions: number }>(`${v1}/auth/sessions/revoke-others`, json('POST')),
   deleteAccount: (password: string) => apiRequest<void>(`${v1}/auth/account`, json('DELETE', { password })),
@@ -333,12 +333,12 @@ export const api = {
   saveExplorerAppearance: (learnerId: string, payload: ExplorerAppearance) => apiRequest<ExplorerAppearance>(`${v1}/learners/${encodeURIComponent(learnerId)}/appearance`, json('PUT', { ...payload, traits: cartoonTraitsForApi(payload.traits) })),
   providers: () => apiRequest<ApiRecord[]>(`${v1}/providers`),
   createProvider: (name: string) => apiRequest<ApiRecord>(`${v1}/content/providers`, json('POST', { name })),
-  catalog: () => apiRequest<{ providers: ApiRecord[]; paths: ApiRecord[] }>(`${v1}/catalog`),
+  catalog: (includeContent = true) => apiRequest<{ providers: ApiRecord[]; paths: ApiRecord[] }>(`${v1}/catalog${includeContent ? '' : '?include_content=false'}`),
   exams: (params: ApiRecord = {}) => apiRequest<ApiRecord[] | { exams?: ApiRecord[]; items?: ApiRecord[]; data?: ApiRecord[]; pagination?: ExamQuestionBankPage['pagination'] }>(`${v1}/exams${q(params)}`),
   examQuestionBank: (examId: string, params: PageQuery = {}) => apiRequest<ExamQuestionBankPage>(`${v1}/exams/${encodeURIComponent(examId)}/question-bank${q({ limit: params.limit ?? 100, offset: params.offset ?? 0 })}`),
   paths: (params: ApiRecord = {}) => apiRequest<ApiRecord[]>(`${v1}/paths${q(params)}`),
   path: (id: string) => apiRequest<ApiRecord>(`${v1}/paths/${encodeURIComponent(id)}`),
-  topic: (id: string) => apiRequest<ApiRecord>(`${v1}/topics/${encodeURIComponent(id)}`),
+  topic: (id: string, signal?: AbortSignal) => apiRequest<ApiRecord>(`${v1}/topics/${encodeURIComponent(id)}`, { signal }),
   journeys: (params: ApiRecord = {}) => apiRequest<ApiRecord[]>(`${v1}/certification-journeys${q(params)}`),
   adminJourneys: () => apiRequest<ApiRecord[]>(`${v1}/content/certification-journeys`),
   adminOverview: (signal?: AbortSignal) => apiRequest<AdminOverview>(`${v1}/admin/overview`, { signal }),

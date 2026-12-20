@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Bell, BellRing, CheckCheck, RefreshCw, Swords, Trophy, UserPlus, X } from 'lucide-react'
+import { Bell, CheckCheck, Swords, Trophy, UserPlus, X } from 'lucide-react'
 import { SpringButton } from './adventure/ui'
 import { challengeApi, type ChallengeNotification, type NotificationInbox } from './challengeApi'
 import { followNotificationTracker, notificationArrivalTracker, notificationTime, projectNotificationReads, startNotificationFeed, visitNotification, type FeedConnection, type ReadReceipt } from './notificationFeed'
@@ -8,12 +8,12 @@ import './quiz-challenges.css'
 
 const emptyInbox = (): NotificationInbox => ({ items: [], unread_count: 0, total_count: 0, next_offset: null, read_watermark: null })
 type Filter = 'all' | 'unread'
-export function NotificationPanel({ items, unread, loading, error, filter, online, connection, markingAll, hasMore, onChoose, onFilter, onClose, onRefresh, onMarkAll, onMore, id }: {
+export function NotificationPanel({ items, unread, loading, error, filter, online, connection, markingAll, hasMore, onChoose, onFilter, onClose, onMarkAll, onMore, id }: {
   items: ChallengeNotification[]; unread: number; loading: boolean; error: string; filter: Filter; online: boolean; connection: FeedConnection; markingAll: boolean; hasMore: boolean
-  onChoose: (item: ChallengeNotification) => void; onFilter: (value: Filter) => void; onClose: () => void; onRefresh: () => void; onMarkAll: () => void; onMore: () => void; id: string
+  onChoose: (item: ChallengeNotification) => void; onFilter: (value: Filter) => void; onClose: () => void; onMarkAll: () => void; onMore: () => void; id: string
 }) {
   return <section id={id} className="challenge-notification-panel" role="dialog" aria-label="Notifications">
-    <header className="notification-panel-header"><div><h2>Notifications</h2><small className={`notification-connection ${online && connection === 'live' ? 'live' : ''}`}>{!online ? 'Offline' : connection === 'live' ? 'Live updates' : connection === 'connecting' ? 'Connecting…' : 'Reconnecting…'}</small></div><div><button className="icon-button" onClick={onRefresh} disabled={!online || loading} aria-label="Refresh notifications"><RefreshCw size={16}/></button><button className="icon-button" onClick={onClose} aria-label="Close notifications"><X size={17}/></button></div></header>
+    <header className="notification-panel-header"><div><h2>Notifications</h2><small className={`notification-connection ${online && connection === 'live' ? 'live' : ''}`}>{!online ? 'Offline' : connection === 'live' ? 'Live updates' : connection === 'connecting' ? 'Connecting…' : 'Reconnecting…'}</small></div><div><button className="icon-button" onClick={onClose} aria-label="Close notifications"><X size={17}/></button></div></header>
     <div className="notification-panel-controls"><div role="group" aria-label="Notification filter"><button className={filter === 'all' ? 'selected' : ''} aria-pressed={filter === 'all'} onClick={() => onFilter('all')}>All</button><button className={filter === 'unread' ? 'selected' : ''} aria-pressed={filter === 'unread'} onClick={() => onFilter('unread')}>Unread{unread > 0 ? ` (${unread})` : ''}</button></div><button className="notification-mark-all" disabled={!online || unread === 0 || markingAll} onClick={onMarkAll}><CheckCheck size={15}/>{markingAll ? 'Updating…' : 'Mark all as read'}</button></div>
     {!online && <p className="notification-panel-message">Connect to open notifications and receive updates.</p>}
     {error && <p className="notification-panel-error" role="alert">{error}</p>}
@@ -75,7 +75,7 @@ export default function ChallengeNotifications({ learnerId, online, onOpen, onPr
         followNotificationsReceived(followUpdates(value.items))
       },
       connection: value => { setConnection(value); if (value === 'live') setError('') },
-      error: () => { setLoading(false); setError('Live updates are reconnecting. You can refresh notifications.'); },
+      error: () => { setLoading(false); setError('Live updates are reconnecting…'); },
       expired: () => window.dispatchEvent(new Event('cloudpath:unauthorized')),
     })
     feed.current = active
@@ -150,8 +150,19 @@ export default function ChallengeNotifications({ learnerId, online, onOpen, onPr
     finally { if (generation === pageRequest.current) setLoading(false) }
   }
   return <div className="challenge-notifications" ref={root}>
-    <SpringButton ref={bell} className={`challenge-bell ${snapshot.unread_count ? 'has-unread' : ''}`} aria-label={`Notifications${snapshot.unread_count ? ` · ${snapshot.unread_count} unread` : ''}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={panelId} title="Notifications" onClick={() => { if (!open) refresh(); setOpen(value => !value) }}>{snapshot.unread_count ? <BellRing size={20}/> : <Bell size={20}/>} {snapshot.unread_count > 0 && <span className="challenge-notification-count" aria-hidden="true">{snapshot.unread_count > 99 ? '99+' : snapshot.unread_count}</span>}</SpringButton>
-    {open && <NotificationPanel id={panelId} items={items} unread={snapshot.unread_count} loading={loading} error={error} filter={filter} online={online} connection={connection} markingAll={markingAll} hasMore={nextOffset != null} onChoose={item => void choose(item)} onFilter={value => { if (value !== filter) { setItems([]); setFilter(value) } }} onClose={() => setOpen(false)} onRefresh={refresh} onMarkAll={() => void markAll()} onMore={() => void more()}/>}
+    <SpringButton
+      ref={bell}
+      className="challenge-bell"
+      aria-label={`Notifications${snapshot.unread_count ? ` · ${snapshot.unread_count} unread` : ''}`}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-controls={panelId}
+      title="Notifications"
+      onClick={() => { if (!open) refresh(); setOpen(value => !value) }}
+    >
+      <Bell size={22} strokeWidth={1.85} aria-hidden="true" />
+    </SpringButton>
+    {open && <NotificationPanel id={panelId} items={items} unread={snapshot.unread_count} loading={loading} error={error} filter={filter} online={online} connection={connection} markingAll={markingAll} hasMore={nextOffset != null} onChoose={item => void choose(item)} onFilter={value => { if (value !== filter) { setItems([]); setFilter(value) } }} onClose={() => setOpen(false)} onMarkAll={() => void markAll()} onMore={() => void more()}/>}
     {alert && <aside className="challenge-live-alert" role="status" aria-live="polite"><span className={`notification-kind ${alert.kind}`}>{alert.profile_key ? <UserPlus size={20}/> : alert.kind === 'results' ? <Trophy size={20}/> : <Swords size={20}/>}</span><div><b>{alert.title}</b><span>{alert.course_name}</span><button disabled={!online} onClick={() => void choose(alert)}>{alert.profile_key ? 'View profile' : alert.kind === 'results' ? 'View results' : 'View challenge'}</button></div><button className="icon-button" aria-label="Dismiss notification" onClick={() => setAlert(null)}><X size={16}/></button></aside>}
   </div>
 }

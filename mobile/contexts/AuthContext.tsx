@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState } from 'react-native'
-import { ApiError, getSession, signIn, signOut, signUp, subscribeToAuthExpiry, type AccountUser } from '@/services/api'
+import { ApiError, getSession, signIn, signOut, signUp, subscribeToAuthExpiry, verifySignupCode, type AccountUser, type EmailSignup } from '@/services/api'
 
 type AuthContextValue = {
   user: AccountUser | null
   ready: boolean
   sessionError: string
   signInWithPassword: (email: string, password: string) => Promise<void>
-  signUpWithPassword: (email: string, password: string, displayName: string, acceptedTerms: boolean) => Promise<void>
+  signUpWithPassword: (email: string, password: string, displayName: string, acceptedTerms: boolean) => Promise<EmailSignup>
+  verifyEmailSignup: (email: string, code: string) => Promise<void>
   signOutCurrentUser: () => Promise<void>
   refreshSession: () => Promise<void>
 }
@@ -87,7 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionError,
     refreshSession,
     signInWithPassword: async (email, password) => authenticate(() => signIn(email.trim(), password)),
-    signUpWithPassword: async (email, password, displayName, acceptedTerms) => authenticate(() => signUp(email.trim(), password, displayName.trim(), acceptedTerms)),
+    signUpWithPassword: signUp,
+    verifyEmailSignup: async (email, code) => authenticate(() => verifySignupCode(email, code)),
     signOutCurrentUser: async () => {
       if (authMutation.current) throw new ApiError('An account request is already in progress.')
       authMutation.current = true

@@ -11,7 +11,7 @@ jest.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: mockUser, r
 beforeEach(() => { jest.clearAllMocks(); mockPath = '/learn'; mockUser = null })
 it('provides native bottom tabs and routes them to real sections', async () => {
   const screen = await render(<BottomNavigation/>)
-  expect(screen.getByRole('tab', { name: 'Learn' }).props.accessibilityState.selected).toBe(true)
+  expect(screen.getByRole('tab', { name: 'Courses' }).props.accessibilityState.selected).toBe(true)
   await fireEvent.press(screen.getByRole('tab', { name: 'Community' }))
   expect(mockNavigate).toHaveBeenCalledWith('/discussions')
   await fireEvent.press(screen.getByRole('tab', { name: 'Profile' }))
@@ -19,7 +19,7 @@ it('provides native bottom tabs and routes them to real sections', async () => {
 })
 it('opens the two Practice activities from a single hub without duplicate section tabs', async () => {
   const screen = await render(<PracticeHub/>)
-  await fireEvent.press(screen.getByRole('button', { name: 'Practice Tests' }))
+  await fireEvent.press(screen.getByRole('button', { name: 'Practice Exams' }))
   expect(mockPush).toHaveBeenLastCalledWith('/practice-tests')
   await fireEvent.press(screen.getByRole('button', { name: 'Challenges' }))
   expect(mockPush).toHaveBeenLastCalledWith('/challenges')
@@ -29,13 +29,13 @@ it.each(['/practice', '/practice-tests', '/challenges'])('keeps Practice selecte
   mockPath = route
   const screen = await render(<BottomNavigation/>)
   expect(screen.getByRole('tab', { name: 'Practice' }).props.accessibilityState.selected).toBe(true)
-  await fireEvent.press(screen.getByRole('tab', { name: 'Learn' }))
+  await fireEvent.press(screen.getByRole('tab', { name: 'Courses' }))
   expect(mockNavigate).toHaveBeenCalledWith('/learn')
 })
 it('hides tab navigation in focused lessons and assessments', async () => {
   mockPath = '/lesson/course/topic'
   const screen = await render(<BottomNavigation/>)
-  expect(screen.queryByRole('tab', { name: 'Learn' })).toBeNull()
+  expect(screen.queryByRole('tab', { name: 'Courses' })).toBeNull()
 })
 it('keeps signed-in navigation in the bottom tabs and exposes streak and notifications in the header', async () => {
   mockUser = { id: 'account', learner_id: 'learner', display_name: 'Learner' }

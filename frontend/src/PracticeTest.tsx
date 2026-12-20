@@ -1,9 +1,9 @@
 import ExamDumpAction from './ExamDumpAction'
 import PageIntro from './adventure/PageIntro'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Award, BookOpen, CheckCircle2, ChevronRight, Clock3, Flag, GraduationCap, History, ListChecks, Maximize2, Monitor, RotateCcw, Search, Video } from 'lucide-react'
-import { certificateFromFinalExam, checkpointExam, examDraftKey, getExamQuestionBank, getPracticeExams, getPracticeHistory, getPracticeReview, startFinalExam, startPracticeAttempt, submitFinalExamAttempt, submitPracticeAttempt } from './service'
-import { api } from './api'
+import { ArrowLeft, ArrowRight, Award, BookOpen, CheckCircle2, ChevronRight, Clock3, Flag, GraduationCap, History, ListChecks, LockKeyhole, Maximize2, Monitor, RotateCcw, Search, Video } from 'lucide-react'
+import { certificateFromFinalExam, checkpointExam, examDraftKey, getExamQuestionBank, getPracticeExams, getPracticeHistory, getPracticeReview, guestPracticeAvailability, startFinalExam, startGuestPractice, startPracticeAttempt, submitFinalExamAttempt, submitGuestPractice, submitPracticeAttempt } from './service'
+import { ApiError, api } from './api'
 import { summarizeSubtest } from './practiceHistory'
 import AssessmentExplanation from './AssessmentExplanation'
 import { assessmentHistoryLink, assessmentUpgradeLink, explainAssessmentQuestion } from './assessmentReview'
@@ -52,11 +52,27 @@ function collectAnswers(attempt: PracticeAttempt, answers: Record<string, Questi
   })
 }
 
-export default function PracticeTestSection({ catalog, learnerId: authenticatedLearnerId, finalExamPath, onCertificateIssued, onViewCertificates, onBackToCourse, online, premiumActive, onAiUsageChanged, onExamFocus }: { catalog: Certification[]; learnerId: string; online: boolean; premiumActive?: boolean; onAiUsageChanged: () => void; onExamFocus?: (focused: boolean) => void; finalExamPath: Certification | null; onCertificateIssued: (certificate: CourseCertificate) => Promise<void>; onViewCertificates: () => void; onBackToCourse: (pathId?: string) => void }) {
+export default function PracticeTestSection({ catalog, learnerId: authenticatedLearnerId = '', finalExamPath, onCertificateIssued, onViewCertificates, onBackToCourse, online, premiumActive, onAiUsageChanged, onExamFocus, onGuestSignIn }: { catalog: Certification[]; learnerId?: string; online: boolean; premiumActive?: boolean; onAiUsageChanged?: () => void; onExamFocus?: (focused: boolean) => void; finalExamPath?: Certification | null; onCertificateIssued?: (certificate: CourseCertificate) => Promise<void>; onViewCertificates?: () => void; onBackToCourse?: (pathId?: string) => void; onGuestSignIn?: () => void }) {
+  const guest = Boolean(onGuestSignIn)
+  const [guestAvailable, setGuestAvailable] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!guest || !online) return
+    const controller = new AbortController()
+    void guestPracticeAvailability(controller.signal).then(({ available }) => {
+      if (!controller.signal.aborted) setGuestAvailable(available)
+    }).catch(() => {
+      if (!controller.signal.aborted) setGuestAvailable(false)
+    })
+    return () => controller.abort()
+  }, [guest, online])
   const [exams, setExams] = useState<PracticeExam[]>([])
   const [subtestExam, setSubtestExam] = useState<PracticeExam | null>(null)
   const [returningDumpExam, setReturningDumpExam] = useState<string | null>(null)
-  const finishDumpReturn = useCallback(() => setReturningDumpExam(null), [])
+  const [returningGuestDump, setReturningGuestDump] = useState(false)
+  const finishDumpReturn = useCallback(() => {
+    setReturningDumpExam(null)
+    window.history.replaceState(window.history.state, '', window.location.pathname)
+  }, [])
   const [history, setHistory] = useState<PracticeTestHistoryItem[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
@@ -100,6 +116,14 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
   const [issuedCertificate, setIssuedCertificate] = useState<CourseCertificate | null>(null)
   const [backendProgress, setBackendProgress] = useState<BackendProgress | null>(null)
   const [sectionProgress, setSectionProgress] = useState<{ id: string; title: string; status: string }[]>([])
+  const signInForExam = () => {
+    if (subtestExam) {
+      const url = new URL(window.location.href)
+      url.searchParams.set('practice_exam', subtestExam.id)
+      window.history.replaceState(window.history.state, '', url)
+    }
+    onGuestSignIn?.()
+  }
   const finalExamPassed = result?.passed === true
   const examHistory = (premiumActive ? history : []).filter(row => row.exam_id === subtestExam?.id)
   const olderTestVersions = subtestExam ? examHistory.filter(row => !makeExamSubtests(subtestExam.question_count ?? 0).some(test => test.offset === row.question_offset && test.questionCount === row.total_questions)) : []
@@ -117,10 +141,10 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
     }).finally(() => { if (!cancelled) setHistoryLoading(false) })
     return () => { cancelled = true }
   }, [authenticatedLearnerId, subtestExam?.id, result?.attempt_id, historyRefresh, premiumActive])
-  const attemptDraftKey = examDraftKey(authenticatedLearnerId)
+  const attemptDraftKey = examDraftKey(guest ? 'guest' : authenticatedLearnerId)
   const activeExam = Boolean(attempt?.id && !result && !bankReviewOnly)
   const examFocused = Boolean(setupSelection || (attempt && !result))
-  const showCamera = activeExam && !attemptEnded && (attempt?.mode === 'exam' || finalExamActive)
+  const showCamera = !guest && activeExam && !attemptEnded && (attempt?.mode === 'exam' || finalExamActive)
   useEffect(() => {
     if (!setupSelection && !showCamera) stopCamera()
   }, [setupSelection, showCamera, stopCamera])
@@ -139,7 +163,7 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
     } catch { /* Server checkpoints still protect answers if browser storage is unavailable. */ }
   }
   useEffect(() => {
-    if (attempt || result || !authenticatedLearnerId) return
+    if (attempt || result || (!guest && !authenticatedLearnerId)) return
     try {
       const saved = localStorage.getItem(attemptDraftKey)
       if (!saved) return
@@ -149,7 +173,7 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       setTestTitle(draft.testTitle ?? 'Practice exam'); setLastSelection(draft.lastSelection ?? null)
       setLearnerId(authenticatedLearnerId); setRemainingSeconds(0); setFullscreenLost(true); setAttemptEnded(true)
     } catch { /* Browser storage may be unavailable. */ }
-  }, [attemptDraftKey, authenticatedLearnerId, attempt, result])
+  }, [attemptDraftKey, authenticatedLearnerId, attempt, result, guest])
   useEffect(() => {
     persistDraft(answers, attemptEnded)
   }, [attemptDraftKey, attempt, result, answers, finalExamActive, testTitle, lastSelection, attemptEnded, bankReviewOnly])
@@ -179,14 +203,21 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
   useEffect(() => {
     if (loadingExams) return
     const params = new URLSearchParams(window.location.search)
-    const examId = params.get('dump_exam')
+    const dumpExam = params.get('dump_exam')
+    const examId = dumpExam || (!guest ? params.get('practice_exam') : null)
     if (!examId) return
     const exam = availableExams.find(item => item.id === examId)
     if (!exam) return
     setSubtestExam(exam)
-    setReturningDumpExam(exam.id)
-    window.history.replaceState(window.history.state, '', window.location.pathname)
-  }, [availableExams, loadingExams])
+    if (dumpExam) {
+      setReturningDumpExam(exam.id)
+      setReturningGuestDump(params.get('guest_dump') === '1')
+    } else {
+      const url = new URL(window.location.href)
+      url.searchParams.delete('practice_exam')
+      window.history.replaceState(window.history.state, '', url)
+    }
+  }, [availableExams, loadingExams, guest])
   const examProviders: Provider[] = [...new Set(availableExams.map(exam => providerName(exam.provider_id, exam.provider_name)))].sort((a, b) => a.localeCompare(b))
   useEffect(() => {
     if (examProviders.length && !examProviders.includes(examProvider)) setExamProvider(examProviders[0])
@@ -252,7 +283,7 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       const responses = answersRef.current
       persistDraft(responses, true)
       if (submissionInFlight.current || !navigator.onLine) return
-      const send = finalExamActive ? submitFinalExamAttempt : submitPracticeAttempt
+      const send = guest ? submitGuestPractice : finalExamActive ? submitFinalExamAttempt : submitPracticeAttempt
       void send(attempt.id, collectAnswers(attempt, responses), true).catch(() => undefined)
     }
     const away = () => { if (document.visibilityState === 'hidden') interruptExam.current() }
@@ -277,7 +308,7 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       window.removeEventListener('cloudpath:exam-navigation', interrupt)
       window.clearTimeout(focusCheck)
     }
-  }, [activeExam, attempt, finalExamActive, testTitle, lastSelection])
+  }, [activeExam, attempt, finalExamActive, testTitle, lastSelection, guest])
   useEffect(() => {
     if (activeExam && !online) interruptExam.current()
   }, [activeExam, online])
@@ -298,7 +329,7 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       if (sending) { queued = true; return }
       sending = true
       try {
-        const checkpoint = await checkpointExam(attempt.id, finalExamActive, collectAnswers(attempt, answersRef.current))
+        const checkpoint = await checkpointExam(attempt.id, finalExamActive, collectAnswers(attempt, answersRef.current), guest)
         if (!stopped && !checkpoint.accepting_answers) interruptExam.current()
       } catch {
         if (!stopped) interruptExam.current()
@@ -319,7 +350,7 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       window.clearTimeout(debounce)
       window.clearInterval(heartbeat)
     }
-  }, [attempt, activeExam, attemptEnded, online, finalExamActive])
+  }, [attempt, activeExam, attemptEnded, online, finalExamActive, guest])
   useEffect(() => {
     if (!finalExamPath || !backendProgress) return
     let cancelled = false
@@ -354,7 +385,7 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       let ai900Bank: PracticeQuestion[] | null = null
       if (mode === 'exam') {
         const selectedExam = (selection as { exam: PracticeExam }).exam
-        if (isAi900Exam(selectedExam)) {
+        if (!guest && isAi900Exam(selectedExam)) {
           ai900Bank = await getExamQuestionBank(selectedExam.id)
           if (!ai900Bank.length) {
             setError('The AI-900 question bank is empty. No published practice questions are available yet.')
@@ -389,7 +420,10 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       let nextAttempt: PracticeAttempt
       let reviewOnlyMessage = ''
       try {
-        if (isFinalExam) {
+        if (guest && request.mode === 'exam') {
+          nextAttempt = await startGuestPractice(request.exam_id)
+          setGuestAvailable(false)
+        } else if (isFinalExam) {
           nextAttempt = await startFinalExam(learnerId, (selection as { path: Certification }).path.id, request.question_count)
         } else {
           try { nextAttempt = await startPracticeAttempt(learnerId, { ...request, supervised: true }) }
@@ -411,16 +445,26 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
         nextAttempt = { id: '', mode: 'exam', status: 'review_only', question_set_id: null, total_questions: bankSlice.length, questions: bankSlice }
         reviewOnlyMessage = reason instanceof Error ? reason.message : 'The backend could not create a practice attempt.'
       }
-      const ended = !reviewOnlyMessage && ((isFinalExam || mode === 'exam') && !document.fullscreenElement || !navigator.onLine || document.hidden)
+      const ended = !reviewOnlyMessage && (!guest && (isFinalExam || mode === 'exam') && !document.fullscreenElement || !navigator.onLine || document.hidden)
       setAttempt({ ...nextAttempt, supervised: !reviewOnlyMessage }); setRemainingSeconds(nextAttempt.questions.length * 60); setFullscreenLost(ended); setAttemptEnded(ended); setShowQuestionReview(false); setAnswers({}); setReviewQuestions([]); setConfirmSubmit(false); setIndex(0); setResult(null)
       setBankReviewOnly(Boolean(reviewOnlyMessage))
       setBankReviewMessage(reviewOnlyMessage ? `Questions loaded. Answer submission is unavailable because the backend could not start an attempt: ${reviewOnlyMessage}` : '')
       setTestTitle(mode === 'exam' ? `${(selection as { exam: PracticeExam }).exam.name}${subtest ? ` · Test ${subtest.testNumber}` : ''}` : (selection as { path: Certification }).path.name)
       return true
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not start this practice test.') }
+    } catch (reason) {
+      if (guest && reason instanceof ApiError && reason.code === 'guest_practice_limit') {
+        setGuestAvailable(false)
+        signInForExam()
+      } else setError(reason instanceof Error ? reason.message : 'Could not start this practice test.')
+    }
     finally { setWorking(false) }
   }
   const requestBegin = (mode: 'learning' | 'exam', selection: { path: Certification } | { exam: PracticeExam; subtest?: ExamSubtest }) => {
+    if (guest) {
+      if (mode === 'exam' && guestAvailable && (selection as { subtest?: ExamSubtest }).subtest?.testNumber === 1) void begin(mode, selection)
+      else signInForExam()
+      return
+    }
     const isFinalExam = mode === 'learning' && finalExamPath?.id === (selection as { path: Certification }).path.id
     if (mode === 'exam' || isFinalExam) {
       setSetupSelection(mode === 'exam'
@@ -508,7 +552,8 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
     submissionInFlight.current = true
     setWorking(true); setError('')
     try {
-      const submitted = finalExamActive ? await submitFinalExamAttempt(attempt.id, completeAnswers) : await submitPracticeAttempt(attempt.id, completeAnswers)
+      const send = guest ? submitGuestPractice : finalExamActive ? submitFinalExamAttempt : submitPracticeAttempt
+      const submitted = await send(attempt.id, completeAnswers)
       setResult(submitted)
       try { localStorage.removeItem(attemptDraftKey) } catch { /* Submission is already recorded. */ }
       setConfirmSubmit(false)
@@ -517,7 +562,7 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       if (finalExamActive && submitted.passed === true && submitted.certificate) {
         const certificate = certificateFromFinalExam(submitted.certificate, learnerId)
         setIssuedCertificate(certificate)
-        await onCertificateIssued(certificate)
+        await onCertificateIssued?.(certificate)
       }
     }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not submit this practice test.') }
@@ -550,11 +595,11 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
     ? 'answered' : hasResponse(answers[question.id]) ? 'partial' : 'unanswered') ?? []
   const answeredCount = questionStatuses.filter(status => status === 'answered').length
 
-  return <>{!online && !examFocused && <p className="feature-note network-required-note" role="status">Starting or submitting a practice exam requires an internet connection. Saved lesson text remains available offline.</p>}{!attempt && !result && !setupSelection && <PageIntro compact eyebrow={finalExamPath ? 'READY FOR YOUR NEXT MILESTONE' : 'PRACTICE AND PREPARE'} title={finalExamPath ? `Final exam · ${finalExamPath.name}` : 'Practice Tests'} description={finalExamPath ? 'Pass the course exam to earn a certificate for your profile.' : 'Build exam-day confidence with focused practice, one question at a time.'} icon={GraduationCap}>
+  return <>{!online && !examFocused && <p className="feature-note network-required-note" role="status">Starting or submitting a practice exam requires an internet connection. Saved lesson text remains available offline.</p>}{!attempt && !result && !setupSelection && <PageIntro compact eyebrow={finalExamPath ? 'READY FOR YOUR NEXT MILESTONE' : 'PRACTICE AND PREPARE'} title={finalExamPath ? `Final exam · ${finalExamPath.name}` : 'Practice Exams'} description={finalExamPath ? 'Pass the course exam to earn a certificate for your profile.' : 'Build exam-day confidence with focused practice, one question at a time.'} icon={GraduationCap}>
       {premiumActive && !setupSelection && <a className="button subtle-button" href={assessmentHistoryLink(finalExamPath ? 'final' : 'practice')}><History size={17}/>Test history</a>}
     </PageIntro>}
     {error && !confirmSubmit && (!attempt || result) && <div className="mock-error" role="alert"><b>Practice test</b><span>{error}</span></div>}
-    {finalExamPath && !attempt && !result && !setupSelection && <section className="mock-final-exam-card"><span className="mock-icon"><GraduationCap size={20}/></span><div className="mock-final-exam-copy"><div className="eyebrow spaced">FINAL EXAM</div><h2>{finalExamPath.name}</h2><p>Complete each required section to unlock your final exam. Your saved progress is checked before the exam starts.</p>{sectionProgress.length > 0 && <div className="final-exam-sections" aria-label="Required section progress">{sectionProgress.map(section => <div className="final-exam-section" key={section.id}><span className={section.status === 'mastered' ? 'section-complete' : 'section-incomplete'}>{section.status === 'mastered' ? <CheckCircle2 size={14}/> : <span aria-hidden="true"/>}</span><span>{section.title}</span><small>{sectionStatusLabel(section.status)}</small></div>)}</div>}</div><div className="mock-final-exam-actions"><button className="button subtle-button" onClick={() => onBackToCourse()}><ArrowLeft size={15}/>Back to course</button><button className="button primary" disabled={working} onClick={() => requestBegin('learning', { path: finalExamPath })}>{working ? 'Preparing exam…' : 'Start final exam'} <ArrowRight size={15}/></button></div></section>}
+    {finalExamPath && !attempt && !result && !setupSelection && <section className="mock-final-exam-card"><span className="mock-icon"><GraduationCap size={20}/></span><div className="mock-final-exam-copy"><div className="eyebrow spaced">FINAL EXAM</div><h2>{finalExamPath.name}</h2><p>Complete each required section to unlock your final exam. Your saved progress is checked before the exam starts.</p>{sectionProgress.length > 0 && <div className="final-exam-sections" aria-label="Required section progress">{sectionProgress.map(section => <div className="final-exam-section" key={section.id}><span className={section.status === 'mastered' ? 'section-complete' : 'section-incomplete'}>{section.status === 'mastered' ? <CheckCircle2 size={14}/> : <span aria-hidden="true"/>}</span><span>{section.title}</span><small>{sectionStatusLabel(section.status)}</small></div>)}</div>}</div><div className="mock-final-exam-actions"><button className="button subtle-button" onClick={() => onBackToCourse?.()}><ArrowLeft size={15}/>Back to course</button><button className="button primary" disabled={working} onClick={() => requestBegin('learning', { path: finalExamPath })}>{working ? 'Preparing exam…' : 'Start final exam'} <ArrowRight size={15}/></button></div></section>}
     {result ? <section className="mock-question-card mock-result-summary">
       <button className="back-link" onClick={backToTests}><ArrowLeft size={15}/>Back to tests</button>
       <div className="eyebrow spaced">{testTitle}</div>
@@ -569,8 +614,9 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
         {finalExamPath && <CourseCompletionActions learnerId={authenticatedLearnerId} path={finalExamPath} certificate={issuedCertificate}/>}
       </>}
       <div className="mock-result-actions">
-        {lastSelection && <button className="button primary" disabled={working} onClick={() => requestBegin(lastSelection.mode, lastSelection.mode === 'learning' ? { path: lastSelection.path } : { exam: lastSelection.exam, subtest: lastSelection.subtest })}><RotateCcw size={15}/>Retake exam</button>}
-        {preparePath && <button className="button subtle-button" onClick={() => onBackToCourse(preparePath.id)}><BookOpen size={15}/>Prepare topics</button>}
+        {guest ? <button className="button primary" onClick={signInForExam}>Sign in for more exams <ArrowRight size={15}/></button>
+          : lastSelection && <button className="button primary" disabled={working} onClick={() => requestBegin(lastSelection.mode, lastSelection.mode === 'learning' ? { path: lastSelection.path } : { exam: lastSelection.exam, subtest: lastSelection.subtest })}><RotateCcw size={15}/>Retake exam</button>}
+        {preparePath && <button className="button subtle-button" onClick={() => onBackToCourse?.(preparePath.id)}><BookOpen size={15}/>Prepare topics</button>}
         {premiumActive && <a className="button subtle-button" href={assessmentHistoryLink(assessmentKind, result.attempt_id)}>View and compare attempts</a>}
       </div>
       {showReview ? <section className="mock-answer-review">
@@ -694,23 +740,24 @@ export default function PracticeTestSection({ catalog, learnerId: authenticatedL
       </section>
       : subtestExam ? <section className="mock-mode-card mock-subtest-picker">
         <div className="mock-subtest-toolbar">
-          <button className="back-link" onClick={() => { setSubtestExam(null); setReturningDumpExam(null); setError('') }}><ArrowLeft size={15}/>Choose another exam</button>
-          <ExamDumpAction key={subtestExam.id} examId={subtestExam.id} online={online} premiumActive={premiumActive} returning={returningDumpExam === subtestExam.id} onReturnHandled={finishDumpReturn}/>
+          <button className="back-link" onClick={() => { setSubtestExam(null); if (returningDumpExam) finishDumpReturn(); setReturningGuestDump(false); setError('') }}><ArrowLeft size={15}/>Choose another exam</button>
+          <ExamDumpAction key={subtestExam.id} examId={subtestExam.id} guest={guest || returningGuestDump} online={online} premiumActive={premiumActive} returning={returningDumpExam === subtestExam.id} onReturnHandled={finishDumpReturn}/>
         </div>
-        <div className="mock-mode-heading"><span className="mock-icon"><GraduationCap size={19}/></span><div><div className="eyebrow spaced">PRACTICE BY EXAM</div><h2>{subtestExam.name}</h2><p>{subtestExam.question_count === 0 ? 'Practice tests are not available for this exam yet.' : premiumActive ? 'Review your saved results or start another attempt.' : 'Choose a test to practice. Premium includes saved results and attempt comparisons.'}</p></div></div>
+        <div className="mock-mode-heading"><span className="mock-icon"><GraduationCap size={19}/></span><div><div className="eyebrow spaced">PRACTICE BY EXAM</div><h2>{subtestExam.name}</h2><p>{subtestExam.question_count === 0 ? 'Practice tests are not available for this exam yet.' : guest ? 'Take one practice test as a guest. Sign in to take more.' : premiumActive ? 'Review your saved results or start another attempt.' : 'Choose a test to practice. Premium includes saved results and attempt comparisons.'}</p></div></div>
         {historyLoading && <p className="mock-api-state" role="status">Loading your test results…</p>}
         {historyError && <div className="mock-api-state error" role="alert"><p>{historyError}</p><button className="button subtle-button" onClick={() => setHistoryRefresh(value => value + 1)}>Reload results</button></div>}
         {(!premiumActive || !historyLoading && !historyError) && <div className="mock-choice-list">{makeExamSubtests(subtestExam.question_count ?? 0).map(subtest => {
           const saved = summarizeSubtest(examHistory, subtest.offset, subtest.questionCount)
+          const signInRequired = guest && (guestAvailable === false || subtest.testNumber !== 1)
           return <article className="mock-saved-test" key={subtest.testNumber}>
             <div className="mock-choice-row">
-              <span className="mock-icon">{saved.completed ? <CheckCircle2 size={18}/> : <BookOpen size={18}/>}</span>
+              <span className="mock-icon" aria-hidden="true">{signInRequired ? <LockKeyhole size={18}/> : saved.completed ? <CheckCircle2 size={18}/> : <BookOpen size={18}/>}</span>
               <div className="mock-choice-copy"><b>Test {subtest.testNumber}</b>
-                {saved.latest ? <><span className={`mock-test-status ${saved.completed ? 'completed' : 'review'}`}>{saved.completed ? 'Completed' : 'Needs review'}</span><small>Latest score {saved.latest.score_percentage}% · {dateLabel(saved.latest.completed_at)}</small></> : <small>Not started</small>}
+                {saved.latest ? <><span className={`mock-test-status ${saved.completed ? 'completed' : 'review'}`}>{saved.completed ? 'Completed' : 'Needs review'}</span><small>Latest score {saved.latest.score_percentage}% · {dateLabel(saved.latest.completed_at)}</small></> : <small>{signInRequired ? 'Locked' : 'Not started'}</small>}
               </div>
               <div className="mock-saved-test-actions">
                 {saved.latest && <button className="button subtle-button" disabled={working || !online} onClick={() => void openSavedAttempt(saved.latest, subtest)}>View results</button>}
-                <button className="button primary" disabled={working || !online} onClick={() => requestBegin('exam', { exam: subtestExam, subtest })}>{saved.latest ? 'Retake exam' : 'Start test'} <ChevronRight size={15}/></button>
+                <button className={`button ${signInRequired ? 'subtle-button' : 'primary'}`} disabled={working || !online || (guest && guestAvailable === null && subtest.testNumber === 1)} onClick={() => requestBegin('exam', { exam: subtestExam, subtest })}>{signInRequired ? 'Sign in to start' : saved.latest ? 'Retake exam' : 'Start test'} <ChevronRight size={15}/></button>
               </div>
             </div>
             {saved.attempts.length > 1 && <details className="mock-attempt-history"><summary>Attempt history ({saved.attempts.length})</summary>{saved.attempts.map((savedAttempt, attemptIndex) => <button key={savedAttempt.id} disabled={working || !online} onClick={() => void openSavedAttempt(savedAttempt, subtest)}><span>{dateLabel(savedAttempt.completed_at)}{attemptIndex === 0 ? ' · Latest' : ''}</span><b>{savedAttempt.score_percentage}% · {savedAttempt.passed ? 'Passed' : 'Needs review'}</b><ChevronRight size={14}/></button>)}</details>}

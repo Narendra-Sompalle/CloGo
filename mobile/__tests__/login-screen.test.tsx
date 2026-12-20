@@ -1,9 +1,11 @@
 import { fireEvent, render } from '@testing-library/react-native'
+import { router } from 'expo-router'
 import LoginScreen from '@/app/login'
 
 const mockSignUp = jest.fn()
+const mockVerifyEmailSignup = jest.fn()
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: () => true, replace: jest.fn() }, useLocalSearchParams: () => ({ mode: 'signup' }) }))
-jest.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ signUpWithPassword: mockSignUp, signInWithPassword: jest.fn() }) }))
+jest.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ signUpWithPassword: mockSignUp, verifyEmailSignup: mockVerifyEmailSignup, signInWithPassword: jest.fn() }) }))
 it('keeps registration on screen without sending mismatched passwords', async () => {
   const screen = await render(<LoginScreen />)
   await fireEvent.changeText(screen.getByLabelText('Full name'), 'Learner')
@@ -13,4 +15,26 @@ it('keeps registration on screen without sending mismatched passwords', async ()
   await fireEvent.press(screen.getByRole('button', { name: 'Create account' }))
   expect(screen.getByText('Passwords do not match.')).toBeTruthy()
   expect(mockSignUp).not.toHaveBeenCalled()
+})
+
+it('awaits email verification and keeps the verification form open after a wrong code', async () => {
+  mockSignUp.mockResolvedValueOnce({ email: 'learner@example.com', resend_after_seconds: 60 })
+  mockVerifyEmailSignup.mockRejectedValueOnce(new Error('That code did not match.')).mockResolvedValueOnce(undefined)
+  const screen = await render(<LoginScreen />)
+  await fireEvent.changeText(screen.getByLabelText('Full name'), 'Learner')
+  await fireEvent.changeText(screen.getByLabelText('Email'), 'learner@example.com')
+  await fireEvent.changeText(screen.getByLabelText('Password'), 'test-password')
+  await fireEvent.changeText(screen.getByLabelText('Confirm password'), 'test-password')
+  await fireEvent.press(screen.getByRole('checkbox'))
+  await fireEvent.press(screen.getByRole('button', { name: 'Create account' }))
+  expect(await screen.findByText('Check your email')).toBeTruthy()
+  expect(screen.queryByLabelText('Password')).toBeNull()
+  expect(router.back).not.toHaveBeenCalled()
+  await fireEvent.changeText(screen.getByLabelText('Verification code'), '111111')
+  await fireEvent.press(screen.getByRole('button', { name: 'Verify email' }))
+  expect(await screen.findByText('That code did not match.')).toBeTruthy()
+  await fireEvent.changeText(screen.getByLabelText('Verification code'), '987654')
+  await fireEvent.press(screen.getByRole('button', { name: 'Verify email' }))
+  expect(mockVerifyEmailSignup).toHaveBeenLastCalledWith('learner@example.com', '987654')
+  expect(router.back).toHaveBeenCalledTimes(1)
 })

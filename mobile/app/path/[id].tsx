@@ -7,6 +7,7 @@ import { CourseMark } from '@/components/CourseMark'
 import { MotionPressable as Pressable } from '@/components/Motion'
 import { LearningRoad } from '@/components/LearningRoad'
 import { ApiError, getCatalog, getLearnerCatalog, getProgress, pathProvider, pathTitle, pathTopics, setActivePath, type LearnerProgress } from '@/services/api'
+import { unlockedCourseTopics } from '@/domain/course-progress'
 import type { CatalogPath } from '@/types/catalog'
 import { useAuth } from '@/contexts/AuthContext'
 
@@ -34,15 +35,7 @@ function PathDetailsScreen() {
     return () => { active = false }
   }, [id, user]))
 
-  const unlockedTopicIds = useMemo(() => {
-    if (!path) return new Set<string>()
-    const unlocked = new Set<string>()
-    for (const topic of pathTopics(path)) {
-      unlocked.add(topic.id)
-      if (topic.is_required !== false && progress?.topic_status[`${path.id}:${topic.id}`] !== 'mastered') break
-    }
-    return unlocked
-  }, [path, progress])
+  const unlockedTopicIds = useMemo(() => path ? unlockedCourseTopics(path, progress) : new Set<string>(), [path, progress])
 
   const openTopic = async (topicId: string) => {
     if (!path || !user || !progress || working || !unlockedTopicIds.has(topicId)) return

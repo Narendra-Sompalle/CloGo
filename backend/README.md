@@ -1,4 +1,4 @@
-# Cloudpath Learning API
+# CloGo API
 
 Study planning, resume, completion feedback, certificate sharing, help, and support routes are documented in [docs/learner-profile-flows.md](docs/learner-profile-flows.md).
 Private topic-quiz challenges, scoring, deadlines, participant privacy, blocking, and reporting are documented in [docs/quiz-challenges.md](docs/quiz-challenges.md).

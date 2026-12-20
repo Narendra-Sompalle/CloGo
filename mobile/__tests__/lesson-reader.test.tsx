@@ -1,12 +1,13 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native'
 import LessonScreen from '@/app/lesson/[pathId]/[topicId]'
 import { lessonDocument } from '@/domain/lesson-document'
-import { getLearnerCatalog, getProgress, getSavedTopics, getTopic, updateTopicProgress } from '@/services/api'
+import { getLearnerCatalog, getProgress, getSavedTopics, getTopic, markTopicRead, updateTopicProgress } from '@/services/api'
 const mockPush = jest.fn()
+const mockReplace = jest.fn()
 jest.mock('@/hooks/useReducedMotion', () => ({ useReducedMotion: () => true }))
-jest.mock('expo-router', () => ({ useFocusEffect: (effect: () => unknown) => require('react').useEffect(effect, [effect]), useRouter: () => ({ push: mockPush, back: jest.fn() }), useLocalSearchParams: () => ({ pathId: 'course', topicId: 'topic' }) }))
+jest.mock('expo-router', () => ({ useFocusEffect: (effect: () => unknown) => require('react').useEffect(effect, [effect]), useRouter: () => ({ push: mockPush, replace: mockReplace, back: jest.fn() }), useLocalSearchParams: () => ({ pathId: 'course', topicId: 'topic' }) }))
 jest.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'account', learner_id: 'learner' } }) }))
-jest.mock('@/services/api', () => ({ ...jest.requireActual('@/services/api'), getLearnerCatalog: jest.fn(), getProgress: jest.fn(), getSavedTopics: jest.fn(), getTopic: jest.fn(), updateTopicProgress: jest.fn() }))
+jest.mock('@/services/api', () => ({ ...jest.requireActual('@/services/api'), getLearnerCatalog: jest.fn(), getProgress: jest.fn(), getSavedTopics: jest.fn(), getTopic: jest.fn(), markTopicRead: jest.fn(), updateTopicProgress: jest.fn() }))
 beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(getLearnerCatalog).mockResolvedValue([{ id: 'course', name: 'Cloud Basics', topics: [{ id: 'topic', title: 'Cloud Concepts' }] }])
@@ -41,4 +42,14 @@ it('syncs first-time reading to the authenticated learner without marking master
   const screen = await render(<LessonScreen/>)
   await waitFor(() => expect(screen.getByText('One clear concept')).toBeTruthy())
   expect(updateTopicProgress).toHaveBeenCalledWith('learner', 'course', 'topic', 'learning')
+})
+
+it('saves reading and opens the next unread topic before exposing a section quiz', async () => {
+  jest.mocked(getLearnerCatalog).mockResolvedValue([{ id: 'course', topics: [{ id: 'topic', title: 'Cloud Concepts' }, { id: 'next', title: 'Next topic' }], concepts: [{ id: 'cloud', title: 'Cloud', sections: [{ title: 'Basics', topic_ids: ['topic', 'next'] }] }] }])
+  jest.mocked(markTopicRead).mockResolvedValue({ read: true })
+  const screen = await render(<LessonScreen/>)
+  await fireEvent.press(await screen.findByRole('button', { name: 'Continue reading' }))
+  expect(markTopicRead).toHaveBeenCalledWith('learner', 'course', 'topic')
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: '/lesson/[pathId]/[topicId]', params: { pathId: 'course', topicId: 'next' } })
+  expect(mockPush).not.toHaveBeenCalled()
 })

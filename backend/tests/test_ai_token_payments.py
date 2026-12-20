@@ -15,7 +15,7 @@ from app import models as m
 from app.api.routes import ai_usage as ai_usage_routes
 from app.core.config import settings
 from app.database.base import Base
-from app.services.ai_usage import current_period, reserve_usage, usage_snapshot
+from app.services.ai_usage import current_period, reserve_usage, settle_usage, usage_snapshot
 from app.services.payments import _payment_link_payload, check_supported, process_razorpay_webhook
 
 
@@ -39,17 +39,40 @@ def _package(db, package_id="tokens-5000", currency="INR"):
     return package
 
 
-def test_default_allowance_is_100000_and_usage_is_preserved(db_factory):
+def test_free_daily_allowance_is_1000(db_factory):
     with db_factory() as db:
         _, learner = _seed_account(db)
         period = current_period(db, learner.id)
-        assert period.included_token_limit == 100000
-        period.included_tokens_used = 9853
-        db.commit()
+        assert period.included_token_limit == 1000
+        event = reserve_usage(db, learner, "lesson_tutor", 1200)
+        assert event.reserved_included_tokens == 1000
+        settle_usage(db, event, 500, 450, "test", True)
         summary = usage_snapshot(db, learner.id)
-        assert summary['included_tokens_used'] == 9853
-        assert summary['included_tokens_remaining'] == 90147
-        assert summary['active_alert_threshold'] is None
+        assert summary["included_tokens_used"] == 950
+        assert summary["included_tokens_remaining"] == 50
+        assert summary["active_alert_threshold"] == 95
+
+
+@pytest.mark.parametrize("stored_limit", [10_000, 100_000])
+def test_free_daily_cap_applies_to_existing_periods_without_resetting_usage(db_factory, stored_limit):
+    with db_factory() as db:
+        _, learner = _seed_account(db)
+        period = current_period(db, learner.id)
+        period.included_token_limit = stored_limit
+        period.included_tokens_used = 985
+        db.commit()
+        event = reserve_usage(db, learner, "lesson_tutor", 400)
+        assert event.reserved_included_tokens == 15
+        settle_usage(db, event, 10, 5, "test", True)
+        summary = usage_snapshot(db, learner.id)
+        assert summary["included_token_limit"] == 1000
+        assert summary["included_tokens_used"] == 1000
+        assert summary["included_tokens_remaining"] == 0
+        assert summary["active_alert_threshold"] == 100
+        assert db.scalar(select(func.max(m.AIUsageAlert.threshold))) == 100
+        with pytest.raises(HTTPException) as blocked:
+            reserve_usage(db, learner, "lesson_tutor", 1)
+        assert blocked.value.detail["code"] == "AI_TOKEN_LIMIT_REACHED"
 
 
 def test_allowance_migration_preserves_usage_history_and_custom_limits(db_factory, monkeypatch):

@@ -67,5 +67,5 @@ export function isPublicCertificateLink(value: string) {
 }
 
 export function certificatePostText(certificate: CourseCertificate, url?: string) {
-  return `I completed ${certificate.courseName} on Cloud Learning!\nCertificate: ${certificate.certificateNumber}${url && isPublicCertificateLink(url) ? `\n${url}` : ''}`
+  return `I completed ${certificate.courseName} on CloGo!\nCertificate: ${certificate.certificateNumber}${url && isPublicCertificateLink(url) ? `\n${url}` : ''}`
 }

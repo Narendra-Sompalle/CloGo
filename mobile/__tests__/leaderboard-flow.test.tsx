@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import LeaderboardScreen from '@/app/leaderboard'
 import { BottomNavigation } from '@/components/BottomNavigation'
 import { LearningNavigationProvider } from '@/contexts/NavigationContext'
@@ -21,7 +21,7 @@ it('keeps the primary navigation visible across ranking sections', async () => {
   for (const section of ['Today', 'Total', 'Course wise']) {
     await fireEvent.press(screen.getByRole('tab', { name: section }))
     await waitFor(() => expect(screen.getByText('Other Learner')).toBeTruthy())
-    for (const name of ['Learn', 'Practice', 'Community', 'Leaderboard', 'Profile']) {
+    for (const name of ['Courses', 'Practice', 'Community', 'Leaderboard', 'Profile']) {
       expect(screen.getByRole('tab', { name })).toBeTruthy()
     }
     expect(screen.getByRole('tab', { name: 'Leaderboard' }).props.accessibilityState.selected).toBe(true)
@@ -108,14 +108,22 @@ it('requires sign-in for Total and Course wise while preserving public Today', a
   await fireEvent.press(screen.getByRole('button', { name: 'Log in' }))
   expect(mockPush).toHaveBeenCalledWith('/login')
 })
-it('preserves tied backend ranks, never invents a personal rank, and has an explicit back action', async () => {
-  jest.mocked(getLeaderboard).mockResolvedValue({ items: [{ rank: 1, display_name: 'First', earned: 0 }, { rank: 1, display_name: 'Second', earned: 0 }], my_rank: null })
+it('preserves tied ranks, hides zero XP, and has an explicit back action', async () => {
+  jest.mocked(getLeaderboard).mockResolvedValue({
+    items: [
+      { rank: 1, display_name: 'First', earned: 20 },
+      { rank: 1, display_name: 'Second', earned: 20 },
+      { rank: 2, display_name: 'Current Learner', earned: 0, is_me: true },
+    ],
+    my_rank: 2,
+    my_score: 0,
+  })
   const screen = await render(<LeaderboardScreen/>)
-  await waitFor(() => expect(screen.getByText('Not ranked yet')).toBeTruthy())
-  expect(screen.getByLabelText('Rank 1, First, 0 XP today')).toBeTruthy()
-  expect(screen.getByLabelText('Rank 1, Second, 0 XP today')).toBeTruthy()
-  expect(within(screen.getByTestId('leaderboard-my-rank')).getByText('—')).toBeTruthy()
-  await fireEvent.press(screen.getByRole('button', { name: 'Back to Learn' }))
+  await waitFor(() => expect(screen.getByLabelText('Rank 1, First, 20 XP today')).toBeTruthy())
+  expect(screen.getByLabelText('Rank 1, Second, 20 XP today')).toBeTruthy()
+  expect(screen.queryByText('Current Learner (you)')).toBeNull()
+  expect(screen.queryByTestId('leaderboard-my-rank')).toBeNull()
+  await fireEvent.press(screen.getByRole('button', { name: 'Back to Courses' }))
   expect(mockReplace).toHaveBeenCalledWith('/learn')
 })
 

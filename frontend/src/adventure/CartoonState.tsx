@@ -36,7 +36,6 @@ type CartoonState = {
   mode: CartoonMode
   setMode: (mode: CartoonMode) => void
   traits: CartoonTraits
-  updateTrait: (key: keyof CartoonTraits, value: string) => void
   portrait: HTMLCanvasElement | null
   referencePhoto: string | null
   aiSprite: AiSprite | null
@@ -76,7 +75,6 @@ const fallback: CartoonState = {
   mode: 'runner',
   setMode: noop,
   traits: defaultTraits,
-  updateTrait: noop,
   portrait: null,
   referencePhoto: null,
   aiSprite: null,
@@ -262,15 +260,6 @@ export function CartoonProvider({
       cancelled = true
     }
   }, [learnerId, loadVersion])
-  const updateTrait = useCallback(
-    (key: keyof CartoonTraits, value: string) => {
-      setTraits((previous) => ({ ...previous, [key]: value }))
-      if (portrait || useAi || aiSprite) {
-        setMessage('Your character stays intact. Create an updated illustration to apply these appearance choices.')
-      }
-    },
-    [portrait, useAi, aiSprite],
-  )
   const selectMode = useCallback(
     (nextMode: CartoonMode) => {
       setMode(nextMode)
@@ -328,9 +317,7 @@ export function CartoonProvider({
       setAiSpriteUrl(null)
       setUseAi(false)
       setReplacementReady(true)
-      setMessage(
-        'Your photo is ready. Create an illustration from it, or adjust the appearance settings first.',
-      )
+      setMessage('Your photo is ready. Save your explorer or create an illustration.')
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -359,7 +346,7 @@ export function CartoonProvider({
     setAiSprite(null)
     setAiSpriteUrl(null)
     setUseAi(false)
-    setMessage('Your appearance settings are now on the animated, walkable explorer.')
+    setMessage('Your look is now applied to the animated explorer.')
   }
   const generateSprite = async (useReferencePhoto = false) => {
     if (generating || !aiEnabled) return
@@ -442,7 +429,6 @@ export function CartoonProvider({
         mode,
         setMode: selectMode,
         traits,
-        updateTrait,
         portrait,
         referencePhoto,
         aiSprite,

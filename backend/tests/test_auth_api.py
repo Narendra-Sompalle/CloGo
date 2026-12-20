@@ -127,9 +127,9 @@ def test_brevo_delivers_signup_code_before_account_creation(db_factory, monkeypa
         assert str(request.url) == "https://api.brevo.com/v3/smtp/email"
         assert request.headers["api-key"] == "test-api-key"
         payload = json.loads(request.content)
-        assert payload["sender"] == {"name": "Cloud Learning", "email": "sender@example.com"}
+        assert payload["sender"] == {"name": "CloGo", "email": "sender@example.com"}
         assert payload["to"] == [{"email": form.email}]
-        assert payload["subject"] == "Confirm your Cloud Learning email address"
+        assert payload["subject"] == "Confirm your CloGo email address"
         code = re.search(r"Your verification code is (\d{6})", payload["htmlContent"])
         assert code is not None
         codes.append(code.group(1))

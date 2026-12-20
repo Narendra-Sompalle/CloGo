@@ -1,3 +1,4 @@
+import CloGoMark from './CloGoMark'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, Zap, FileArchive, GraduationCap, ImagePlus, LayoutDashboard, LogOut, Map as MapIcon, MessagesSquare, Plus, RefreshCw, ShieldCheck, SlidersHorizontal, X } from 'lucide-react'
 import { api, ApiError, type AccountUser, type AdminOverview, type ApiRecord, type PaymentPlan } from './api'
@@ -160,14 +161,18 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
     const { signal } = controller
     setOverviewLoading(true)
     setOverviewError('')
-    void api.adminOverview(signal).then(summary => {
-      if (!signal.aborted) setOverview(summary)
-    }).catch(reason => {
+    // Let React's development effect replay cancel before issuing the request.
+    queueMicrotask(() => {
       if (signal.aborted) return
-      if (reason instanceof ApiError && reason.status === 403) setDenied(true)
-      else setOverviewError('Could not load dashboard statistics. Refresh the overview to try again.')
-    }).finally(() => {
-      if (!signal.aborted) setOverviewLoading(false)
+      void api.adminOverview(signal).then(summary => {
+        if (!signal.aborted) setOverview(summary)
+      }).catch(reason => {
+        if (signal.aborted) return
+        if (reason instanceof ApiError && reason.status === 403) setDenied(true)
+        else setOverviewError('Could not load dashboard statistics. Refresh the overview to try again.')
+      }).finally(() => {
+        if (!signal.aborted) setOverviewLoading(false)
+      })
     })
     return () => controller.abort()
   }, [section, overviewRefresh])
@@ -189,7 +194,7 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
       }
       const response = await api.onboardCertificate(credentialId, submission, htmlFiles, idempotencyKey)
       setSuccess(metadata.dump_only
-        ? 'Dump published. It is now available in Practice Tests.'
+        ? 'Dump published. It is now available in Practice Exams.'
         : 'Certificate published. Its learning path, lessons, topic quizzes, and practice exam are now available to learners.')
       await reload()
       notifyContentUpdated()
@@ -261,7 +266,7 @@ export default function AdminArea({ user, onLogout, onLearner }: { user: Account
   const SectionIcon = activeSection.icon
   if (denied) return <main className="admin-denied"><ShieldCheck size={40}/><h1>Access denied</h1><p>Your account cannot access the admin area. The backend denied this request.</p><button onClick={onLearner}>Return to learner experience</button></main>
   return <div className="admin-shell">
-    <aside className="admin-sidebar"><div className="admin-brand"><span><BookOpen size={19}/></span><b>Cloud Learning</b><small>ADMIN</small></div><div className="admin-nav-label">WORKSPACE</div><nav aria-label="Admin sections">{sections.map(item => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} title={item.label} className={section === item.id ? 'active' : ''} onClick={() => { setSection(item.id); setEditor(''); setError('') }}><item.icon size={17}/><span>{item.label}</span></button>)}</nav><div className="admin-user"><div className="admin-user-identity"><span className="admin-user-avatar">{(user.display_name || user.email || 'A').slice(0, 1).toUpperCase()}</span><span><b>{user.display_name || 'Administrator'}</b><small>{user.email}</small></span></div><button onClick={onLearner}><ArrowLeft size={16}/> Learner view</button><button onClick={() => void onLogout()}><LogOut size={16}/> Log out</button></div></aside>
+    <aside className="admin-sidebar"><div className="admin-brand"><span className="clogo-mark-tile"><CloGoMark/></span><b>CloGo</b><small>ADMIN</small></div><div className="admin-nav-label">WORKSPACE</div><nav aria-label="Admin sections">{sections.map(item => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} title={item.label} className={section === item.id ? 'active' : ''} onClick={() => { setSection(item.id); setEditor(''); setError('') }}><item.icon size={17}/><span>{item.label}</span></button>)}</nav><div className="admin-user"><div className="admin-user-identity"><span className="admin-user-avatar">{(user.display_name || user.email || 'A').slice(0, 1).toUpperCase()}</span><span><b>{user.display_name || 'Administrator'}</b><small>{user.email}</small></span></div><button onClick={onLearner}><ArrowLeft size={16}/> Learner view</button><button onClick={() => void onLogout()}><LogOut size={16}/> Log out</button></div></aside>
     <main className="admin-main">
       <header className="admin-section-header">
         <div className="admin-section-icon"><SectionIcon size={24} aria-hidden="true"/></div>

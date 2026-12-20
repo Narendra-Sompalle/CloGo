@@ -1,8 +1,8 @@
 import PageIntro from './adventure/PageIntro'
 import LearnerAvatar from './LearnerAvatar'
 import { useEffect, useState } from 'react'
-import { Zap, RefreshCw, Trophy } from 'lucide-react'
-import { coinApi, coinsChanged, type Leader, type LeaderboardPeriod, type LeaderboardResult } from './coinApi'
+import { Zap, Trophy } from 'lucide-react'
+import { coinApi, type Leader, type LeaderboardPeriod, type LeaderboardResult } from './coinApi'
 import { challengeApi, type ChallengeCourse, type ChallengePerson } from './challengeApi'
 import ChallengeCourseSelector from './ChallengeCourseSelector'
 import './coins.css'
@@ -24,10 +24,10 @@ export function LeaderboardTabs({ value, onChange }: { value: LeaderboardView; o
   </div>
 }
 
-export function LeaderboardPosition({ rank, earned, period, course = false, bucket = false }: { rank: number | null; earned: number; period: LeaderboardPeriod; course?: boolean; bucket?: boolean }) {
+export function LeaderboardPosition({ rank, earned, period, course = false, bucket = false }: { rank: number; earned: number; period: LeaderboardPeriod; course?: boolean; bucket?: boolean }) {
   return <div className="leaderboard-position" aria-label={course ? 'Your course position' : period === 'daily' ? 'Your daily position' : 'Your overall position'}>
-    <div><span>Your position</span><strong>{rank === null ? '—' : `#${rank}`}</strong></div>
-    <div><span>{bucket ? 'Wallet value (XP)' : period === 'daily' ? 'XP earned today' : 'Total earned XP'}</span><strong><Zap className="cp-xp-icon" size={19}/>{number(earned)}</strong></div>
+    <div><span>Your position</span><strong>#{rank}</strong></div>
+    <div><span>{bucket ? 'Wallet value (XP)' : period === 'daily' ? 'XP earned today' : 'Total earned XP'}</span><strong><Zap className="cp-xp-icon" size={14} aria-hidden="true"/>{number(earned)}</strong></div>
   </div>
 }
 
@@ -51,13 +51,28 @@ export function LeaderboardSection({ period, courseId, online, refresh, onChalle
     return () => { live = false }
   }, [courseId, period, offset, online, refresh, retry])
   const score = data?.my_score ?? data?.my_earned ?? data?.items.find(row => row.is_me)?.score ?? 0
+  const rows = data?.items.filter(row => (row.score ?? row.earned) !== 0) ?? []
   const dateLabel = period === 'daily' && data?.date ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(`${data.date}T12:00:00`)) : ''
   return <section className="coin-panel leaderboard-period" aria-label={title}>
-    <div className="coin-panel-heading"><div><h2><Trophy size={21}/>{title}</h2><small>{period === 'daily' ? `${dateLabel || 'Today'} · All courses` : courseId ? 'All time · Selected course' : 'Ranked by XP earned'}</small></div></div>
+    <header className="coin-panel-heading">
+      <div>
+        <h2><Trophy size={17} aria-hidden="true"/>{title}</h2>
+        {period === 'daily' && <small>{dateLabel || 'Today'} · All courses</small>}
+        {courseId && <small>All time · Selected course</small>}
+      </div>
+      {data?.my_rank != null && score !== 0 && online && !loading && !error && (
+        <LeaderboardPosition rank={data.my_rank} earned={score} period={period} course={Boolean(courseId)} bucket={bucket}/>
+      )}
+    </header>
     {!online ? <p>Connect to load the leaderboard.</p> : loading ? <p role="status">Loading {title.toLowerCase()}…</p> : error ? <div role="alert"><p>{error}</p><button className="button subtle-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div> : data && <>
-      <LeaderboardPosition rank={data.my_rank} earned={score} period={period} course={Boolean(courseId)} bucket={bucket}/>
-      {!data.items.length ? <p>{courseId ? 'No eligible learners in this course yet.' : 'No learners to rank yet.'}</p> : <LeaderboardTable rows={data.items} earningsLabel={period === 'daily' ? 'XP earned today' : courseId ? 'Course XP' : 'XP value'} regionLabel={`${title} leaderboard`} onChallenge={onChallenge} onProfile={onProfile} showChallenge={Boolean(courseId)}/>}
-      <div className="coin-paging"><button className="button subtle-button" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - 25))}>Previous</button><span>Page {Math.floor(offset / 25) + 1}</span><button className="button subtle-button" disabled={data.next_offset === null} onClick={() => data.next_offset !== null && setOffset(data.next_offset)}>Next</button></div>
+      {!rows.length ? <p>{courseId ? 'No learners have earned XP in this course yet.' : period === 'daily' ? 'No learners have earned XP today.' : 'No learners to rank yet.'}</p> : <LeaderboardTable rows={rows} earningsLabel={period === 'daily' ? 'XP earned today' : courseId ? 'Course XP' : 'XP value'} regionLabel={`${title} leaderboard`} onChallenge={onChallenge} onProfile={onProfile} showChallenge={Boolean(courseId)}/>}
+      {(offset > 0 || data.next_offset !== null) && (
+        <nav className="coin-paging" aria-label="Leaderboard pages">
+          <button className="button subtle-button" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - 25))}>Previous</button>
+          <span>Page {Math.floor(offset / 25) + 1}</span>
+          <button className="button subtle-button" disabled={data.next_offset === null} onClick={() => data.next_offset !== null && setOffset(data.next_offset)}>Next</button>
+        </nav>
+      )}
     </>}
   </section>
 }
@@ -86,12 +101,12 @@ export default function CoinLeaderboard({ online, onChallenge, onProfile }: { on
     window.addEventListener('focus', update); window.addEventListener('cloudpath:coins-changed', update); window.addEventListener('cloudpath:appearance-changed', update)
     return () => { window.clearInterval(timer); window.removeEventListener('focus', update); window.removeEventListener('cloudpath:coins-changed', update); window.removeEventListener('cloudpath:appearance-changed', update) }
   }, [online])
-  return <section className="coin-leaderboard"><PageIntro compact eyebrow="LEARN AND COMPETE" title="Leaderboard" description={<>{view === 'overall' ? 'Ranked by total wallet value in XP.' : 'Ranked by earned XP.'} Equal XP totals share the same rank.</>} icon={Trophy}><button className="button subtle-button" disabled={!online || (view === 'course' && courseLoading)} onClick={() => coinsChanged()}><RefreshCw size={15}/>Refresh</button></PageIntro>
+  return <section className="coin-leaderboard"><PageIntro compact eyebrow="LEARN AND COMPETE" title="Leaderboard" description={<>{view === 'overall' ? 'Ranked by total wallet value in XP.' : 'Ranked by earned XP.'} Equal XP totals share the same rank.</>} icon={Trophy}/>
     <LeaderboardTabs value={view} onChange={setView}/>
     <div id="leaderboard-results" role="tabpanel" aria-labelledby={`leaderboard-tab-${view}`}>
     {view === 'course' ? <><section className="coin-panel leaderboard-course">
       <ChallengeCourseSelector courses={courses} value={courseId} disabled={!online || courseLoading} onChange={setCourseId}/>
-      {error && <p role="alert">{error}</p>}{!online ? <p>Connect to load the leaderboard.</p> : courseLoading && !courseId ? <p role="status">Loading courses…</p> : !courseId && <p>Select a course you are learning or have completed.</p>}
+      {error && <div role="alert"><p>{error}</p><button className="button subtle-button" disabled={!online} onClick={() => setRefresh(value => value + 1)}>Try again</button></div>}{!online ? <p>Connect to load the leaderboard.</p> : courseLoading && !courseId ? <p role="status">Loading courses…</p> : !courseId && !error && <p>Select a course you are learning or have completed.</p>}
     </section>
     {courseId && <LeaderboardSection key={courseId} period="overall" courseId={courseId} online={online} refresh={refresh} onProfile={onProfile} onChallenge={person => onChallenge(courseId, person)}/>}</> : <LeaderboardSection key={view} period={view} online={online} refresh={refresh} onProfile={onProfile} onChallenge={() => {}}/>}
     </div>

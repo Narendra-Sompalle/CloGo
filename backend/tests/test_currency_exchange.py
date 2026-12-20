@@ -11,7 +11,10 @@ from app.api.middleware import protect_cookie_writes
 from app.core.config import settings
 from app.database.session import get_db
 from app.services import coins
-from app.services.currency_exchange import XP_VALUES
+XP_VALUES = pytest.importorskip(
+    'app.services.currency_exchange',
+    reason='The current wallet supports XP only. Coin exchanges are unavailable.',
+).XP_VALUES
 
 
 @pytest.fixture

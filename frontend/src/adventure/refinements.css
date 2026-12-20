@@ -313,48 +313,6 @@
   color: var(--color-text);
   cursor: pointer;
 }
-.adv-skeleton-card {
-  margin: 18px 0;
-  border: 1px solid var(--color-border);
-  border-radius: 19px;
-  background: #ffffffc9;
-  padding: 27px;
-}
-.adv-skeleton-card i {
-  display: block;
-  height: 12px;
-  width: 70%;
-  border-radius: 99px;
-  background: var(--color-surface-muted);
-  background-size: 200% 100%;
-  animation: adv-skeleton-sheen 1.7s ease-in-out infinite;
-}
-.adv-skeleton-card > i:first-child {
-  height: 17px;
-  width: 85%;
-  margin-bottom: 17px;
-}
-.adv-skeleton-card > i:nth-child(2) {
-  width: 37%;
-}
-.adv-skeleton-card > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 27px;
-}
-.adv-skeleton-card > div > i {
-  width: 20%;
-  height: 10px;
-}
-@keyframes adv-skeleton-sheen {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -100% 0;
-  }
-}
 .adv-duel-steps {
   list-style: none;
   margin: 21px 0 26px;
@@ -563,9 +521,6 @@
 @media (prefers-reduced-motion: reduce) {
   .adv-track-hero::after {
     display: none;
-  }
-  .adv-skeleton-card i {
-    animation: none;
   }
 }
 /* Give longer lessons a calmer reading rhythm. */

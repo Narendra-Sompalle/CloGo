@@ -97,7 +97,7 @@ async def stream_topic_tutor(db: Session, payload: TopicTutorRequest, learner: L
         raise HTTPException(422, "This lesson does not have enough published material to answer questions.")
 
     instructions = (
-        "You are Cloudpath's tutor for the current course lesson. Answer the learner's latest "
+        "You are CloGo's tutor for the current course lesson. Answer the learner's latest "
         "question directly and specifically before adding context. Use short, clear language for "
         "a beginner. Explain the relevant concept and steps when the learner asks how to do "
         "something. Do not return a generic summary, analogy, or takeaways unless the learner "
@@ -258,7 +258,7 @@ async def stream_topic_tutor(db: Session, payload: TopicTutorRequest, learner: L
                 detail = _gemini_failure(exc, "generate_content_stream").detail
             else:
                 log.warning("tutor_stream_failed", model=model_id, error_type=type(exc).__name__)
-                detail = {"code": "AI_STREAM_FAILED", "message": "Cloudpath could not complete this answer. Please try again."}
+                detail = {"code": "AI_STREAM_FAILED", "message": "CloGo could not complete this answer. Please try again."}
             db.rollback()
             failed = db.get(m.AIGenerationRun, run.id)
             if failed is not None and failed.status == "running":

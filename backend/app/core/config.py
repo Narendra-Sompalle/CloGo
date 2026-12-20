@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://cloudpath:cloudpath@localhost:5432/cloudpath"
     migration_database_url: str | None = None
+    database_pool_size: int = Field(default=5, ge=1)
+    database_max_overflow: int = Field(default=10, ge=0)
+    database_pool_timeout_seconds: float = Field(default=10, gt=0)
     public_writes_enabled: bool = True
     ai_generation_enabled: bool = True
     ai_timeout_seconds: int = 60
@@ -80,7 +83,7 @@ class Settings(BaseSettings):
         return value
     admin_email: str | None = None
     admin_password: str | None = None
-    admin_display_name: str = "Cloudpath Administrator"
+    admin_display_name: str = "CloGo Administrator"
     cors_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"
 
 @lru_cache

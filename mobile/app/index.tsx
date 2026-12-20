@@ -137,7 +137,7 @@ function CatalogScreen({ learnOnly = false }: { learnOnly?: boolean } = {}) {
         {showCourses && !loading && !error && !visiblePaths.length ? (
           <View style={styles.messageCard}><Text style={styles.messageTitle}>{paths.length ? 'No matching paths' : 'No paths published yet'}</Text><Text style={styles.messageText}>{paths.length ? 'Try another search, provider, or course status.' : 'Published learning paths will appear here.'}</Text></View>
         ) : null}
-        <Text style={styles.footer}>{user ? 'Your progress is saved to your Cloud Learning account.' : 'Free guided learning. Lessons and practice. Track your progress.'}</Text>
+        <Text style={styles.footer}>{user ? 'Your progress is saved to your CloGo account.' : 'Free guided learning. Lessons and practice. Track your progress.'}</Text>
       </ScrollView>
     </SafeAreaView>
   )

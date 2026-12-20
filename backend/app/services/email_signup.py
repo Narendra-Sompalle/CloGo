@@ -48,8 +48,8 @@ def _send_code(email: str, display_name: str, code: str) -> EmailSignupResponse:
     if not send_branded_email(
         email,
         display_name,
-        subject="Confirm your Cloud Learning email address",
-        body=f"Your verification code is {code}. Enter it in the Cloud Learning signup form "
+        subject="Confirm your CloGo email address",
+        body=f"Your verification code is {code}. Enter it in the CloGo signup form "
              "within 10 minutes to finish creating your account.",
         footer="If you didn't request this code, you can ignore this email.",
     ):

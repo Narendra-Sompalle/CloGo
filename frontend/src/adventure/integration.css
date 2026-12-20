@@ -520,19 +520,6 @@
   color: var(--color-text);
   font-size: 14px;
 }
-.cp-streak-refresh {
-  width: 36px;
-  min-height: 36px;
-  padding: 0;
-}
-.cp-streak-refresh .is-refreshing {
-  animation: cp-streak-spin 1s linear infinite;
-}
-@keyframes cp-streak-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .cp-streak-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -610,11 +597,6 @@
   .cp-streak-week b {
     width: 29px;
     height: 29px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cp-streak-refresh .is-refreshing {
-    animation: none;
   }
 }
 .cp-course-grid-heading {
@@ -1027,14 +1009,6 @@
   font-size: 13px;
   color: #27334e;
 }
-.cp-studio-preview p,
-.cp-studio-preview small {
-  display: block;
-  color: var(--color-text);
-  font-size: 11px;
-  line-height: 1.7;
-  margin: 5px 0;
-}
 .cp-studio-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1047,18 +1021,13 @@
   font-size: 11px;
   gap: 6px;
 }
-.cp-studio-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+.cp-studio-travel {
+  max-width: 320px;
 }
-.cp-studio-fields fieldset {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
+.cp-studio-choices + .cp-studio-travel {
+  margin-top: 16px;
 }
-.cp-studio-fields legend {
+.cp-studio-travel legend {
   font-size: 10px;
   color: var(--color-secondary);
   font-weight: 800;
@@ -1083,38 +1052,6 @@
   color: var(--color-text);
   background: var(--color-accent-soft);
   border-color: var(--color-accent-soft);
-}
-.cp-color-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.cp-color-choices > button {
-  width: 27px;
-  height: 27px;
-  padding: 0;
-  border: 2px solid white;
-  border-radius: 50%;
-  box-shadow: 0 1px 4px #18203a20;
-  color: white;
-}
-.cp-color-choices > button[aria-pressed='true'] {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-.cp-hair-color {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--color-secondary);
-  font-size: 11px;
-}
-.cp-hair-color input {
-  width: 35px;
-  height: 30px;
-  border: 0;
-  padding: 0;
-  background: none;
 }
 .cp-studio-message {
   border-radius: 10px;
@@ -1264,9 +1201,6 @@
   .cp-studio-actions {
     justify-content: center;
   }
-  .cp-studio-fields {
-    gap: 18px 12px;
-  }
   .cp-studio-dialog .adv-dialog-content {
     padding: 24px 18px;
   }
@@ -1317,9 +1251,6 @@
   .cp-course-home .adv-hero-mascot {
     display: none;
   }
-  .cp-studio-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .adventure-app .cp-streak-badge {
@@ -1362,9 +1293,6 @@
   .adventure-app .adv-header .cp-streak-badge > svg {
     width: 16px;
     height: 16px;
-  }
-  .adventure-app .adv-header .cp-streak-badge small {
-    display: none;
   }
   .adventure-app .adv-header .cp-streak-badge .adv-counter {
     font-size: 12px;

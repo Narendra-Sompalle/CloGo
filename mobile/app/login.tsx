@@ -1,15 +1,15 @@
 import { MotionPressable as Pressable } from '@/components/Motion'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { CloudLearningMark } from '@/components/CloudLearningMark'
+import { CloGoMark } from '@/components/CloGoMark'
 import { Icon } from '@/components/Icon'
 import { useAuth } from '@/contexts/AuthContext'
-import { ApiError, TERMS_VERSION } from '@/services/api'
+import { resendSignupCode, type EmailSignup } from '@/services/api'
 
 export default function LoginScreen() {
-  const { signInWithPassword, signUpWithPassword } = useAuth()
+  const { signInWithPassword, signUpWithPassword, verifyEmailSignup } = useAuth()
   const { mode } = useLocalSearchParams<{ mode?: string }>()
   const inFlight = useRef(false)
   const [creating, setCreating] = useState(mode === 'signup')
@@ -23,30 +23,56 @@ export default function LoginScreen() {
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [pendingEmail, setPendingEmail] = useState('')
+  const [code, setCode] = useState('')
+  const [resendAt, setResendAt] = useState(0)
+
+  useEffect(() => {
+    if (!resendAt) return
+    const timer = setTimeout(() => setResendAt(0), Math.max(0, resendAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [resendAt])
+
+  const run = async (action: () => Promise<void>) => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setWorking(true); setError(''); setNotice('')
+    try { await action() }
+    catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not complete the request. Try again.')
+    } finally {
+      inFlight.current = false
+      setWorking(false)
+    }
+  }
+
+  const finishSignIn = () => router.canGoBack() ? router.back() : router.replace('/learn')
+  const codeSent = (signup: EmailSignup) => {
+    setPendingEmail(signup.email)
+    setResendAt(Date.now() + signup.resend_after_seconds * 1000)
+    setCode('')
+  }
 
   const submit = async () => {
-    if (inFlight.current) return
-    setError('')
-    setNotice('')
+    if (pendingEmail) {
+      if (!/^\d{6}$/.test(code)) { setError('Enter the six-digit verification code.'); return }
+      return run(async () => { await verifyEmailSignup(pendingEmail, code); finishSignIn() })
+    }
     const normalizedEmail = email.trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) { setError('Enter a valid email address.'); return }
     if (password.length < 8 || password.length > 128) { setError('Password must be between 8 and 128 characters.'); return }
     if (creating && (displayName.trim().length < 1 || displayName.trim().length > 100)) { setError('Enter a name up to 100 characters.'); return }
     if (creating && password !== confirmPassword) { setError('Passwords do not match.'); return }
     if (creating && !acceptedTerms) { setError('Accept the current Terms and Conditions to create an account.'); return }
-    inFlight.current = true
-    setWorking(true)
-    try {
-      if (creating) await signUpWithPassword(normalizedEmail, password, displayName, acceptedTerms)
-      else await signInWithPassword(normalizedEmail, password)
-      if (router.canGoBack()) router.back()
-      else router.replace('/learn')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not complete sign-in. Check your connection and try again.')
-    } finally {
-      inFlight.current = false
-      setWorking(false)
-    }
+    return run(async () => {
+      if (creating) {
+        codeSent(await signUpWithPassword(normalizedEmail, password, displayName, acceptedTerms))
+        setPassword(''); setConfirmPassword('')
+      } else {
+        await signInWithPassword(normalizedEmail, password)
+        finishSignIn()
+      }
+    })
   }
 
   return (
@@ -55,9 +81,19 @@ export default function LoginScreen() {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.panel}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to learning" disabled={working} onPress={() => router.canGoBack() ? router.back() : router.replace('/learn')} style={styles.authBack}><Text style={styles.authBackText}>‹  Back</Text></Pressable>
-          <View style={styles.accountIcon}><CloudLearningMark size={42}/></View>
+          <View style={styles.accountIcon}><CloGoMark size={42}/></View>
           <Text style={styles.eyebrow}>{creating ? 'CREATE YOUR FREE ACCOUNT' : 'WELCOME BACK'}</Text>
-          <Text style={styles.title}>{creating ? 'Start learning today' : 'Continue your learning'}</Text>
+          <Text style={styles.title}>{pendingEmail ? 'Check your email' : creating ? 'Start learning today' : 'Continue your learning'}</Text>
+          {pendingEmail ? <>
+            <Text style={styles.subtitle}>Enter the six-digit code sent to {pendingEmail}.</Text>
+            <Text style={styles.label}>Verification code</Text>
+            <TextInput accessibilityLabel="Verification code" value={code} onChangeText={value => setCode(value.replace(/\D/g, ''))} editable={!working} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" maxLength={6} style={styles.input} onSubmitEditing={() => void submit()}/>
+            <Pressable accessibilityRole="button" disabled={working || resendAt > 0} onPress={() => void run(async () => {
+              codeSent(await resendSignupCode(pendingEmail))
+              setNotice('A new verification code was sent.')
+            })} style={[styles.authBack, resendAt > 0 && styles.submitPressed]}><Text style={styles.authBackText}>Resend code</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={working} onPress={() => { setPendingEmail(''); setCode(''); setResendAt(0); setError(''); setNotice('') }} style={styles.authBack}><Text style={styles.authBackText}>Change email</Text></Pressable>
+          </> : <>
           <Text style={styles.subtitle}>{creating ? 'Create an account to start courses and save your progress.' : 'Sign in to continue your courses and track your progress.'}</Text>
           <View style={styles.tabs}>
             <Pressable accessibilityRole="tab" accessibilityState={{ selected: !creating }} disabled={working} onPress={() => { setCreating(false); setError('') }} style={[styles.tab, !creating && styles.tabSelected]}><Text style={[styles.tabText, !creating && styles.tabTextSelected]}>Sign in</Text></Pressable>
@@ -73,11 +109,12 @@ export default function LoginScreen() {
             <View style={[styles.checkbox, acceptedTerms && styles.checkboxSelected]}>{acceptedTerms ? <Text style={styles.checkmark}>✓</Text> : null}</View>
             <Text style={styles.termsText}>I agree to the current Terms and Conditions.</Text>
           </Pressable> : null}
+          </>}
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
 
           <Pressable accessibilityRole="button" disabled={working} onPress={() => void submit()} style={({ pressed }) => [styles.submit, (pressed || working) && styles.submitPressed]}>
-            {working ? <ActivityIndicator color="white" /> : <Text style={styles.submitText}>{creating ? 'Create account' : 'Sign in'}</Text>}
+            {working ? <ActivityIndicator color="white" /> : <Text style={styles.submitText}>{pendingEmail ? 'Verify email' : creating ? 'Create account' : 'Sign in'}</Text>}
           </Pressable>
           </View>
         </ScrollView>

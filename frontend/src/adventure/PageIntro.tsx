@@ -12,7 +12,7 @@ export default function PageIntro({
 }: {
   eyebrow: string
   title: string
-  description: ReactNode
+  description?: ReactNode
   icon?: LucideIcon
   children?: ReactNode
   className?: string
@@ -23,7 +23,7 @@ export default function PageIntro({
       <header className={`adv-page-intro is-compact ${className}`}>
         <div className="adv-intro-copy">
           <h1>{title}</h1>
-          <p>{description}</p>
+          {description != null && <p>{description}</p>}
         </div>
         {children && <div className="adv-intro-actions">{children}</div>}
       </header>
@@ -36,7 +36,7 @@ export default function PageIntro({
           {eyebrow}
         </span>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description != null && <p>{description}</p>}
         {children && <div className="adv-intro-actions">{children}</div>}
       </div>
     </header>

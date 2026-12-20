@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Cloud, Eye, EyeOff, LockKeyhole, UserRound, WifiOff } from 'lucide-react'
 import { api, ApiError, socialLoginUrl, type AccountUser, type EmailSignupResponse, type SocialProvider } from './api'
 import VerifySignupEmail from './VerifySignupEmail'
-import CloudLearningMark from './CloudLearningMark'
+import CloGoMark from './CloGoMark'
 import TermsAndConditions, { TERMS_VERSION } from './TermsAndConditions'
 import PrivacyNotice from './PrivacyNotice'
 import RefundPolicy from './RefundPolicy'
@@ -189,7 +189,7 @@ export default function LoginScreen({ onContinue, offlineLessonCount = 0, onOpen
 
   return <main className="login-page">
     <div className="login-glow login-glow-one"/><div className="login-glow login-glow-two"/>
-    <header className="login-brand"><span className="login-brand-mark"><CloudLearningMark size={27}/></span><span>Cloud Learning</span><span className="login-brand-divider"/><span className="login-brand-caption">LEARNING SPACE</span></header>
+    <header className="login-brand"><span className="login-brand-mark clogo-mark-tile"><CloGoMark/></span><span>CloGo</span><span className="login-brand-divider"/><span className="login-brand-caption">LEARNING SPACE</span></header>
 
     <div className="login-layout">
       <section className="login-intro">
@@ -209,7 +209,7 @@ export default function LoginScreen({ onContinue, offlineLessonCount = 0, onOpen
         <div className="login-card-icon">{isSignup || googleSignup ? <UserRound size={20}/> : <LockKeyhole size={20}/>}</div>
         {pendingSignup ? <VerifySignupEmail pending={pendingSignup} onContinue={onContinue} onEditEmail={() => setPendingSignup(null)}/> : googleSignup ? <>
           <h2 id="login-title">Finish signing up with Google</h2>
-          <p className="login-card-copy">Accept the terms to create your Cloud Learning account.</p>
+          <p className="login-card-copy">Accept the terms to create your CloGo account.</p>
           <form onSubmit={finishGoogleSignup}>
             {termsCheckbox}
             <button type="submit" className="login-submit" disabled={submitting || !termsAccepted}>
@@ -242,7 +242,7 @@ export default function LoginScreen({ onContinue, offlineLessonCount = 0, onOpen
             Back to sign in
           </button>
         </> : <>
-        <p className="login-card-kicker">{isSignup ? 'CREATE YOUR FREE ACCOUNT' : 'SIGN IN TO CLOUD LEARNING'}</p>
+        <p className="login-card-kicker">{isSignup ? 'Create your free account' : 'Sign in to CloGo'}</p>
         <h2 id="login-title">{isSignup ? 'Start learning today' : 'Welcome back'}</h2>
         <p className="login-card-copy">{isSignup ? 'Create an account to start courses and save your progress.' : 'Sign in to continue learning and access your courses.'}</p>
 
@@ -287,11 +287,11 @@ export default function LoginScreen({ onContinue, offlineLessonCount = 0, onOpen
 
         {signupMessage && <p className="signup-message validation" role="alert">{signupMessage}</p>}
         {offlineLessonCount > 0 && onOpenOffline && <div className="login-offline-access"><button type="button" className="button subtle-button" onClick={onOpenOffline}><WifiOff size={16}/>Read saved lessons ({offlineLessonCount})</button><small>Available on this device without signing in.</small></div>}
-        <div className="login-demo-note"><span className="login-demo-dot"/><span><b>Secure account access</b><br/>Your account session is managed securely by Cloud Learning.</span></div>
+        <div className="login-demo-note"><span className="login-demo-dot"/><span><b>Secure account access</b><br/>Your account session is managed securely by CloGo.</span></div>
         </>}
       </section>
     </div>
-    <footer className="login-footer"><span>Learn at your own pace.</span><span>Cloud Learning <i>·</i> Your learning companion</span></footer>
+    <footer className="login-footer"><span>Learn at your own pace.</span><span>CloGo <i>·</i> Your learning companion</span></footer>
     {termsOpen && <TermsAndConditions onClose={() => setTermsOpen(false)}/>}
     {privacyOpen && <PrivacyNotice onClose={() => setPrivacyOpen(false)}/>}
     {refundOpen && <RefundPolicy onClose={() => setRefundOpen(false)}/>}

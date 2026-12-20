@@ -43,7 +43,7 @@ test('saving a scanned selfie strips detector hints from existing studio state',
   }
 })
 
-test('generating a sprite from scanned or legacy traits sends the editable glasses choice', async () => {
+test('generating a sprite from scanned or legacy traits sends the saved glasses style', async () => {
   const originalFetch = globalThis.fetch
   let submitted
   globalThis.fetch = async (_url, options) => {
@@ -90,7 +90,6 @@ function render(changes = {}) {
     retryLoad: noop,
     uploadPhoto: noop,
     generateSprite: noop,
-    updateTrait: noop,
     setUseAi: noop,
     setMode: noop,
     reset: noop,
@@ -140,6 +139,9 @@ test('an explicitly uploaded replacement can be saved after an earlier load fail
   assert.doesNotMatch(button(html, 'Upload selfie'), /disabled=/)
   assert.doesNotMatch(html, /cp-studio-recovery/)
   assert.match(html, /Your cartoon twin/)
+  assert.doesNotMatch(html, /<legend>(Facial hair|Glasses|Hair style|Skin tone|Hair color|Outfit color)<\/legend>/)
+  assert.match(button(html, 'Runner'), /aria-pressed="true"/)
+  assert.match(button(html, 'Motorcycle'), /aria-pressed="false"/)
 })
 
 test('processing and saving still block duplicate operations and retain visible save errors', () => {

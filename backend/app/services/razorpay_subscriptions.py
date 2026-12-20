@@ -72,7 +72,7 @@ def create(db: Session, user: m.CloudpathUser, plan: m.SubscriptionPlan) -> dict
     if plan.razorpay_plan_key_id != settings.razorpay_key_id or not plan.razorpay_plan_id:
         result = request("POST", "/plans", body={
             "period": "monthly" if plan.interval_months == 1 else "yearly", "interval": 1,
-            "item": {"name": f"Cloud Learning Premium ({plan.name})", "amount": plan.amount_minor,
+            "item": {"name": f"CloGo Premium ({plan.name})", "amount": plan.amount_minor,
                      "currency": plan.currency},
         })
         if not _provider_id(result.get("id"), "plan"):

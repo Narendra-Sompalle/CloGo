@@ -12,7 +12,7 @@ from .practice_tests import (
     PracticeTestAttempt,
     PracticeTestAttemptAnswer,
 )
-from .exam_dumps import ExamDump, ExamDumpPurchase, ExamDumpRefund
+from .exam_dumps import ExamDump, ExamDumpPurchase, ExamDumpRefund, GuestExamDumpPurchase, GuestExamDumpRefund
 from .final_exams import (
     PathFinalExamBank,
     CourseFinalExamAttempt,
@@ -20,7 +20,7 @@ from .final_exams import (
     LearnerCertificate,
 )
 from .auth import CloudpathUser, AuthSession, SocialIdentity, OAuthAttempt, GoogleSignup, EmailSignup
-from .ai_usage import AIUsagePeriod, AITokenWallet, AITokenTransaction, AIUsageEvent, AITokenTopUpPackage, AITokenPurchase, AIUsageAlert, AIPaymentWebhookEvent
+from .ai_usage import AIUsagePeriod, AITokenWallet, AITokenTransaction, AIUsageEvent, AITokenTopUpPackage, AITokenPurchase, AIUsageAlert, AIPaymentWebhookEvent, GuestPreviewUsage
 from .learner_features import LearnerStudyGoal, LearnerStudyPlan, LearnerResume, LearnerFeedback, ProgressShare, SupportTicket, SupportTicketReply
 from .learner_mistakes import LearnerMistake
 from .quiz_challenges import QuizChallenge, QuizChallengeBlock, QuizChallengeSearchLimit, QuizChallengeSelection, QuizChallengeNotification, QuizChallengePresence
@@ -47,13 +47,13 @@ __all__ = [
     'BlogPost', 'BlogPostVersion', 'AIAgent', 'AIGenerationRun', 'Quiz', 'Question',
     'QuestionOption', 'CertificationExam', 'ExamQuestionSet', 'ExamQuestion',
     'ExamQuestionOption', 'PracticeTestAttempt', 'PracticeTestAttemptAnswer',
-    'ExamDump', 'ExamDumpPurchase', 'ExamDumpRefund',
+    'ExamDump', 'ExamDumpPurchase', 'ExamDumpRefund', 'GuestExamDumpPurchase', 'GuestExamDumpRefund',
     'PathFinalExamBank', 'CourseFinalExamAttempt', 'CourseFinalExamAnswer',
     'LearnerCertificate',
     'CertificateOnboardingRequest',
     'CloudpathUser', 'AuthSession', 'SocialIdentity', 'OAuthAttempt', 'GoogleSignup', 'EmailSignup',
     'AIUsagePeriod', 'AITokenWallet', 'AITokenTransaction', 'AIUsageEvent',
-    'AITokenTopUpPackage', 'AITokenPurchase', 'AIUsageAlert', 'AIPaymentWebhookEvent',
+    'AITokenTopUpPackage', 'AITokenPurchase', 'AIUsageAlert', 'AIPaymentWebhookEvent', 'GuestPreviewUsage',
     'LearnerStudyGoal', 'LearnerStudyPlan', 'LearnerResume', 'LearnerFeedback', 'ProgressShare', 'SupportTicket', 'SupportTicketReply',
     'LearnerMistake',
     'QuizChallenge', 'QuizChallengeBlock', 'QuizChallengeSearchLimit',

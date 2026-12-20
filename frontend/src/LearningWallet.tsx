@@ -1,5 +1,6 @@
+import CloGoMark from './CloGoMark'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { BookOpen, Clock3, Gift, RefreshCw, Sparkles, Zap } from 'lucide-react'
+import { Clock3, Gift, Sparkles, Zap } from 'lucide-react'
 import {
   coinApi,
   coinsChanged,
@@ -35,7 +36,7 @@ export function ScratchVoucherCard({ reward, onRevealed, layout = 'wallet' }: { 
     const badgeWidth = Math.min(250, width - 42)
     ctx.fillStyle = '#ffffffd9'
     ctx.beginPath(); ctx.roundRect((width - badgeWidth) / 2, 25, badgeWidth, 46, 16); ctx.fill()
-    ctx.fillStyle = '#1685d1'; ctx.font = '850 16px system-ui'; ctx.textAlign = 'center'; ctx.fillText('CLOUD LEARNING', width / 2, 54, badgeWidth - 20)
+    ctx.fillStyle = '#1685d1'; ctx.font = '850 16px system-ui'; ctx.textAlign = 'center'; ctx.fillText('CloGo', width / 2, 54, badgeWidth - 20)
     ctx.fillStyle = '#193957'; ctx.font = '900 20px system-ui'; ctx.fillText('SCRATCH TO REVEAL', width / 2, height / 2 + 4, width - 28)
     ctx.fillStyle = '#526b84'; ctx.font = '600 12px system-ui'; ctx.fillText('Rub with your finger or mouse', width / 2, height / 2 + 30, width - 28)
     ctx.globalCompositeOperation = 'destination-out'
@@ -64,7 +65,7 @@ export function ScratchVoucherCard({ reward, onRevealed, layout = 'wallet' }: { 
 
   return <article className={`level-voucher-card merchant-${merchantKey} ${layout === 'square' ? 'is-square' : ''} ${reward.expired ? 'is-expired' : ''} ${reward.revealed_at ? 'is-revealed' : ''}`}>
     {reward.outcome === 'voucher' && reward.revealed_at ? <div className="revealed-voucher-square">
-      <div className="revealed-voucher-brand"><BookOpen size={17}/><span>Cloud Learning</span></div>
+      <div className="revealed-voucher-brand"><CloGoMark size={24}/><span>CloGo</span></div>
       {reward.expired && <span className="revealed-voucher-kicker">EXPIRED</span>}
       <strong>{merchant}</strong>
       <span className="revealed-voucher-caption">Your voucher code</span>
@@ -74,7 +75,7 @@ export function ScratchVoucherCard({ reward, onRevealed, layout = 'wallet' }: { 
       <small><Clock3 size={13}/> Expires {utcLabel(reward.expires_at)}</small>
     </div> : <>
       {layout === 'wallet' && <div className="level-voucher-top"><span className="level-voucher-icon merchant-mark" aria-hidden="true">{merchant.slice(0, 1).toUpperCase()}</span><div><strong>{merchant}</strong><small>Level {reward.level} · {reward.zone} reward</small></div><span className={`level-voucher-state ${reward.expired ? 'expired' : 'waiting'}`}>{reward.expired ? 'Expired' : 'Ready to reveal'}</span></div>}
-      {reward.outcome === 'xp' ? <p className="level-reward-xp"><Sparkles size={16}/> {reward.xp_amount} XP added to your wallet</p> : reward.expired ? <p className="level-voucher-expired">This voucher expired and is disabled. It cannot be reused.</p> : <div className="scratch-voucher-wrap"><div className="scratch-voucher-underlay"><span>LEVEL {reward.level} · {reward.zone.toUpperCase()}</span><strong>•••• ••••</strong><small>Your reward is under the cover</small><small>Expires {utcLabel(reward.expires_at)}</small></div><canvas ref={canvas} width={380} height={380} aria-label="Scratch to reveal your Cloud Learning voucher" onPointerDown={event => { scratching.current = true; event.currentTarget.setPointerCapture(event.pointerId); erase(event) }} onPointerMove={erase} onPointerUp={() => { scratching.current = false; void completeScratch() }} onPointerCancel={() => { scratching.current = false }}/></div>}
+      {reward.outcome === 'xp' ? <p className="level-reward-xp"><Sparkles size={16}/> {reward.xp_amount} XP added to your wallet</p> : reward.expired ? <p className="level-voucher-expired">This voucher expired and is disabled. It cannot be reused.</p> : <div className="scratch-voucher-wrap"><div className="scratch-voucher-underlay"><span>LEVEL {reward.level} · {reward.zone.toUpperCase()}</span><strong>•••• ••••</strong><small>Your reward is under the cover</small><small>Expires {utcLabel(reward.expires_at)}</small></div><canvas ref={canvas} width={380} height={380} aria-label="Scratch to reveal your CloGo voucher" onPointerDown={event => { scratching.current = true; event.currentTarget.setPointerCapture(event.pointerId); erase(event) }} onPointerMove={erase} onPointerUp={() => { scratching.current = false; void completeScratch() }} onPointerCancel={() => { scratching.current = false }}/></div>}
       {error && <p className="adv-inline-error" role="alert">{error}</p>}{busy && <p role="status">Revealing your voucher…</p>}
       {layout === 'wallet' && <small className="level-voucher-deadline"><Clock3 size={13}/> Expires {utcLabel(reward.expires_at)}</small>}
     </>}
@@ -191,15 +192,6 @@ export default function LearningWallet({
         <h2>
           <Zap size={22} /> XP wallet
         </h2>
-        <button
-          type="button"
-          className="button subtle-button"
-          disabled={!online || loading}
-          onClick={() => setRevision((value) => value + 1)}
-        >
-          <RefreshCw size={15} />
-          Refresh wallet
-        </button>
       </div>
       {!online && (
         <p role="status">
@@ -208,9 +200,10 @@ export default function LearningWallet({
       )}
       {loading && !wallet && <p role="status">Loading your wallet…</p>}
       {error && (
-        <p className="adv-inline-error" role="alert">
+        <div className="adv-inline-error" role="alert">
           {error}
-        </p>
+          {online && <button type="button" className="text-link" disabled={loading} onClick={() => setRevision(value => value + 1)}>Try again</button>}
+        </div>
       )}
       {wallet && (
         <>

@@ -51,7 +51,12 @@ body, .adventure-app, .login-page, .admin-shell {
   color: var(--color-text);
   background: var(--color-page);
 }
-.adventure-app { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; }
+:root {
+  --learner-nav-size: 1.1875rem;
+  --learner-tab-size: 1rem;
+  --learner-title-size: clamp(1.6875rem, calc(2.1vw + 0.1875rem), 2.0625rem);
+  --learner-description-size: 0.9375rem;
+}
 .adventure-app.adv-lesson-reading > .adv-header { display: none; }
 .adventure-app :is(h1,h2,h3,h4), .adventure-app .adv-welcome h1 > span { color: var(--color-text); }
 .adventure-app :is(.adv-muted,.adv-date,.adv-page-intro p,.adv-welcome p,.cp-course-provider,.cp-course-grid-heading > span,.cp-course-mastery,.adv-stat-strip small,.adv-sidebar-level small) { color: var(--color-secondary); }
@@ -307,13 +312,14 @@ body, .adventure-app, .login-page, .admin-shell {
 }
 
 /* SoloLearn-inspired course library: horizontal nav, soft canvas, clear progress. */
-.adventure-app .adv-header {
+.adventure-app .adv-header,
+.public-site .public-header {
   position: sticky;
   height: 78px;
-  gap: 28px;
+  gap: clamp(12px, 1.6vw, 26px);
   padding: 0 clamp(20px, 3vw, 40px);
-  background: #fff;
-  border-bottom: 1px solid #e5e6ed;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
   box-shadow: none;
 }
 .adventure-app .adv-menu-toggle {
@@ -332,46 +338,87 @@ body, .adventure-app, .login-page, .admin-shell {
   background: var(--color-accent);
   color: #fff;
 }
-.adventure-app .adv-primary-nav {
+:is(.adventure-app, .public-site) .adv-primary-nav {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
   align-self: stretch;
   min-width: 0;
-  gap: clamp(8px, 1.4vw, 24px);
+  gap: clamp(3px, 0.4vw, 8px);
   margin-left: 0;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
-.adventure-app .adv-primary-nav::-webkit-scrollbar {
+:is(.adventure-app, .public-site) .adv-primary-nav::-webkit-scrollbar {
   display: none;
 }
-.adventure-app .adv-primary-nav-link {
-  position: relative;
+:is(.adventure-app, .public-site) .adv-primary-nav-link {
   flex: 0 0 auto;
-  height: 100%;
+  min-height: 44px;
+  padding: 6px clamp(8px, 0.65vw, 12px);
+  border: 1px solid transparent;
+  border-radius: 999px;
   color: #3e4658;
-  font-size: 16px;
-  font-weight: 650;
   white-space: nowrap;
+  font-size: var(--learner-nav-size);
+  font-weight: 650;
+  line-height: 1.3;
 }
-.adventure-app .adv-primary-nav-link:hover,
-.adventure-app .adv-primary-nav-link.is-active {
+:is(.adventure-app, .public-site) .adv-primary-nav-link:hover {
+  background: var(--color-surface-muted);
   color: var(--color-text);
 }
-.adventure-app .adv-primary-nav-link.is-active::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 3px;
-  border-radius: 4px 4px 0 0;
-  background: var(--color-accent);
-  content: '';
+:is(.adventure-app, .public-site) .adv-primary-nav-link.is-active {
+  border-color: color-mix(in srgb, var(--color-accent) 22%, var(--color-border));
+  background: var(--color-highlight-soft);
+  color: color-mix(in srgb, var(--color-accent-hover) 68%, var(--color-text));
+}
+:is(.adventure-app, .public-site) .adv-primary-nav-link:focus-visible {
+  outline: 2px solid var(--color-accent-hover);
+  outline-offset: -3px;
+}
+@media (max-width: 1160px) {
+  .public-site .public-header {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px clamp(16px, 3vw, 40px);
+  }
+  .public-site .public-header .adv-primary-nav {
+    order: 3;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    height: auto;
+    overflow: visible;
+  }
+  .public-site .public-auth { margin-left: auto; }
+}
+@media (max-width: 700px) {
+  .public-site .public-brand { font-size: 20px; }
+  .public-site .public-brand-icon { width: 32px; height: 32px; }
+  .public-site .adv-primary-nav-link { min-height: 38px; }
 }
 .adventure-app .adv-header-stats {
   position: relative;
   gap: 14px;
+}
+.adventure-app .adv-upgrade-link {
+  flex: none;
+  min-height: 36px;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 24%, var(--color-border));
+  border-radius: 999px;
+  background: var(--color-warning-soft);
+  color: color-mix(in srgb, var(--color-warning) 63%, var(--color-text));
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.adventure-app .adv-upgrade-link:hover {
+  border-color: color-mix(in srgb, var(--color-warning) 48%, var(--color-border));
+  background: color-mix(in srgb, var(--color-warning-soft) 92%, var(--color-warning));
 }
 .adventure-app .adv-account-menu {
   position: absolute;
@@ -554,6 +601,7 @@ body, .adventure-app, .login-page, .admin-shell {
   color: #64738b;
   background: transparent;
   font: inherit;
+  font-size: var(--learner-tab-size);
   font-weight: 700;
   cursor: pointer;
 }
@@ -673,11 +721,6 @@ body, .adventure-app, .login-page, .admin-shell {
   color: #9aa4b4;
   font-size: 17px;
   font-weight: 650;
-}
-.adventure-app .cp-featured-progress-copy > small {
-  margin-left: auto;
-  color: var(--color-secondary);
-  font-size: 13px;
 }
 .adventure-app .cp-featured-course .adv-progress {
   height: 10px;
@@ -890,17 +933,13 @@ body, .adventure-app, .login-page, .admin-shell {
   max-width: none;
   margin: 42px 0 0;
   padding-top: 4px;
-  scroll-margin-top: 96px;
+  scroll-margin-top: 16px;
 }
 .adventure-app .learn-explore-catalog.has-recommendations {
   margin-top: 64px;
 }
 .adventure-app .learn-explore-catalog.is-first-section {
   margin-top: 0;
-}
-.adventure-app .learn-explore-catalog .adv-page-intro h1 {
-  font-size: clamp(29px, 2.5vw, 38px);
-  font-weight: 760;
 }
 .adventure-app .learn-explore-catalog .catalog-card {
   width: 100%;
@@ -909,25 +948,23 @@ body, .adventure-app, .login-page, .admin-shell {
   aspect-ratio: auto;
 }
 @media (max-width: 900px) {
+  :root { --learner-nav-size: 1rem; }
   .adventure-app .adv-header { gap: 14px; }
-  .adventure-app .adv-primary-nav { gap: 12px; }
-  .adventure-app .adv-primary-nav-link { font-size: 13px; }
   .adventure-app .adv-header .adv-streak { display: none; }
   .adventure-app .cp-recommendation-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 700px) {
+  :root { --learner-nav-size: 0.9375rem; }
   .adventure-app .adv-header { height: auto; min-height: 110px; flex-wrap: wrap; gap: 0 10px; padding: 8px 15px 0; }
   .adventure-app .adv-logo { order: 1; }
   .adventure-app .adv-header-stats { order: 2; margin-left: auto; }
-  .adventure-app .adv-primary-nav { order: 3; flex: 0 0 100%; width: 100%; height: 42px; gap: 20px; }
-  .adventure-app .adv-primary-nav-link { font-size: 12px; }
+  .adventure-app .adv-primary-nav { order: 3; flex: 0 0 100%; width: 100%; height: 48px; gap: 5px; }
   .adventure-app .adv-menu-toggle { display: none; }
   .adventure-app .adv-main { padding: 27px 18px 54px; }
   .adventure-app .cp-featured-course { padding: 23px; border-radius: 22px; }
   .adventure-app .cp-featured-course-top { flex-wrap: wrap; gap: 13px; }
   .adventure-app .cp-resume-course { min-width: 130px; min-height: 47px; margin-left: auto; padding: 0 14px; font-size: 13px; }
   .adventure-app .cp-featured-progress-copy { margin-top: 27px; }
-  .adventure-app .cp-featured-progress-copy > small { flex-basis: 100%; margin-left: 0; }
   .adventure-app .cp-course-row { min-height: 95px; gap: 13px; padding: 15px; border-radius: 17px; }
   .adventure-app .cp-course-row .cp-course-icon { flex-basis: 48px; width: 48px; height: 48px; }
   .adventure-app .cp-course-row-copy > b { font-size: 15px; }
@@ -943,6 +980,8 @@ body, .adventure-app, .login-page, .admin-shell {
   .adventure-app .adv-header { gap: 8px; }
   .adventure-app .adv-logo { font-size: 20px; }
   .adventure-app .adv-header-stats { gap: 6px; }
+  .adventure-app .adv-upgrade-link { padding-inline: 9px; }
+  .adventure-app .adv-upgrade-link > svg { display: none; }
   .adventure-app .adv-header .adv-gems { padding: 5px 7px; }
   .adventure-app .cp-my-courses-heading { align-items: flex-start; flex-direction: column; }
   .adventure-app .cp-course-tabs { width: 100%; }
@@ -972,7 +1011,7 @@ body, .adventure-app, .login-page, .admin-shell {
   padding: 12px;
 }
 .adventure-app .adv-page-practice .exam-provider-tabs { flex: 0 0 auto; margin: 0; }
-.adventure-app .adv-page-practice .exam-provider-tabs button { min-width: 150px; }
+.adventure-app .adv-page-practice .exam-provider-tabs button { min-width: 150px; font-size: var(--learner-tab-size); }
 .adventure-app .adv-page-practice .mock-exam-search { flex: 1 1 360px; width: auto; max-width: 430px; }
 .adventure-app .adv-page-practice .exam-cert-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 420px));
@@ -1154,17 +1193,131 @@ body, .adventure-app, .login-page, .admin-shell {
   }
 }
 
-/* Keep the featured My Courses panel compact around its content. */
-.adventure-app .cp-my-courses-heading { margin-bottom: 18px; }
-.adventure-app .cp-featured-course { padding: 25px 28px 22px; }
-.adventure-app .cp-featured-course .cp-course-icon { flex-basis: 66px; width: 66px; height: 66px; }
-.adventure-app .cp-featured-course-top { gap: 16px; }
-.adventure-app .cp-resume-course { min-height: 50px; border-radius: 13px; }
-.adventure-app .cp-featured-progress-copy { margin: 22px 0 12px; }
-.adventure-app .cp-featured-progress-copy > strong { font-size: 36px; }
-.adventure-app .cp-featured-progress-copy > span { font-size: 15px; }
+/* Keep the course overview compact at normal browser zoom. */
+.adventure-app .adv-main { padding-top: 24px; padding-bottom: 48px; }
+/* Keep public and learner navigation outside the main scroll region. */
+body:has(> #root > :is(.adventure-app, .public-site)) {
+  min-height: 100dvh;
+  overflow: clip;
+}
+
+.adventure-app,
+.public-site {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow: clip;
+}
+
+.adventure-app > .adv-header,
+.public-site > .public-header { flex: 0 0 auto; }
+
+.adventure-app > .adv-main,
+.public-site > .public-content {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+}
+
+.adventure-app > .adv-main:focus-visible,
+.public-site > .public-content:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.adventure-app > .adv-main:has(.active-duel-view.is-fullscreen) { overflow: hidden; }
+.adventure-app:not(.adv-exam-focused) > .adv-main:has(> :is(.adv-page-leaderboard, .adv-page-challenges, .adv-page-practice)) {
+  padding-bottom: 24px;
+}
+.adventure-app .adv-page-intro:not(.is-compact) {
+  gap: 20px;
+  margin-bottom: 18px;
+  padding: 22px 24px;
+  border-radius: 18px;
+}
+.adventure-app .adv-page-intro:not(.is-compact) h1 { margin: 8px 0 6px; }
+.adventure-app .adv-page-intro:not(.is-compact) p { line-height: 1.65; }
+.adventure-app .adv-page-intro.is-compact { margin-bottom: 12px; }
+.adventure-app .adv-page-intro.is-compact h1,
+.adventure-app .cp-my-courses-heading h2,
+.certification-paths-page .certification-paths-heading h1,
+.public-site .public-section-heading h1,
+.public-site .public-view > h1,
+.public-site .public-discuss-heading h1 {
+  font-size: var(--learner-title-size);
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+.adventure-app .adv-page-intro.is-compact .adv-intro-copy > p,
+.public-site .public-section-heading p,
+.public-site .public-view .public-view-lead {
+  font-size: var(--learner-description-size);
+  line-height: 1.6;
+}
+.adventure-app .cp-my-courses-heading { margin-bottom: 16px; }
+.adventure-app .cp-discovery-heading h2,
+.adventure-app .cp-explore-tracks h2 { font-size: clamp(24px, 2.1vw, 31px); }
+.adventure-app .cp-featured-course { padding: 16px 22px 14px; }
+.adventure-app .cp-featured-course .cp-course-icon { flex-basis: 54px; width: 54px; height: 54px; }
+.adventure-app .cp-featured-course-top { gap: 13px; }
+.adventure-app .cp-featured-copy h3 { font-size: clamp(19px, 1.8vw, 24px); }
+.adventure-app .cp-resume-course { min-width: 150px; min-height: 42px; border-radius: 11px; font-size: 14px; }
+.adventure-app .cp-featured-progress-copy { margin: 10px 0 8px; }
+.adventure-app .cp-featured-progress-copy > strong { font-size: 29px; }
+.adventure-app .cp-featured-progress-copy > span { font-size: 14px; }
+.adventure-app .cp-featured-continuation {
+  margin-top: 6px;
+  color: var(--color-secondary);
+  font-size: 13px;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
 .adventure-app .cp-featured-course .adv-progress { height: 8px; }
+.adventure-app .cp-explore-tracks { margin-top: 32px; padding: 24px 28px; }
+.adventure-app .cp-recommendations { margin-top: 40px; }
+.adventure-app .learn-explore-catalog { margin-top: 14px; padding-top: 0; }
+.adventure-app .learn-explore-catalog.has-recommendations { margin-top: 40px; }
+.adventure-app .learn-explore-catalog .catalog-tools { margin: 14px 0 16px; padding: 14px; }
+.adventure-app .learn-explore-catalog .catalog-grid { gap: 16px; }
+.adventure-app .learn-explore-catalog .catalog-card { min-height: 320px; border-radius: 24px; }
+.adventure-app .course-progress-walker { width: 44px; height: 74px; margin-top: -74px; }
+@keyframes course-walker-travel {
+  0% { left: 0; transform: scaleX(1); }
+  47% { left: calc(100% - 44px); transform: scaleX(1); }
+  50% { left: calc(100% - 44px); transform: scaleX(-1); }
+  97% { left: 0; transform: scaleX(-1); }
+  100% { left: 0; transform: scaleX(1); }
+}
 @media (max-width: 700px) {
-  .adventure-app .cp-featured-course { padding: 20px; }
-  .adventure-app .cp-featured-progress-copy { margin: 18px 0 10px; }
+  .adventure-app .adv-main { padding: 27px 18px 54px; }
+  .adventure-app .adv-page-intro:not(.is-compact) { padding: 18px; margin-bottom: 14px; }
+  .adventure-app .cp-featured-course { padding: 16px; }
+  .adventure-app .cp-featured-course .cp-course-icon { flex-basis: 50px; width: 50px; height: 50px; }
+  .adventure-app .cp-resume-course { min-width: 130px; min-height: 40px; font-size: 13px; }
+  .adventure-app .cp-featured-progress-copy { margin: 10px 0 8px; }
+  .adventure-app .cp-explore-tracks { margin-top: 28px; padding: 20px; }
+  .adventure-app .cp-recommendations { margin-top: 30px; }
+  .adventure-app .learn-explore-catalog .catalog-tools { margin: 12px 0 14px; padding: 12px; }
+  .adventure-app .learn-explore-catalog .catalog-card { min-height: 300px; }
+}
+.adventure-app .adv-logo > span.clogo-mark-tile,
+.login-page .login-brand-mark.clogo-mark-tile,
+.public-brand .public-brand-icon.clogo-mark-tile,
+.admin-brand > span.clogo-mark-tile {
+  background: #fff;
+  overflow: hidden;
+}
+.clogo-mark {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+.clogo-mark-tile .clogo-mark {
+  width: 100%;
+  height: 100%;
 }

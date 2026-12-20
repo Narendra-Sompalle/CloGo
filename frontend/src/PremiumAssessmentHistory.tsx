@@ -11,7 +11,7 @@ import {
 
 const categories: { id: AssessmentKind; label: string }[] = [
   { id: 'quiz', label: 'Topic quizzes' },
-  { id: 'practice', label: 'Practice tests' },
+  { id: 'practice', label: 'Practice exams' },
   { id: 'final', label: 'Final exams' },
 ]
 const dateLabel = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -77,7 +77,7 @@ export default function PremiumAssessmentHistory({ onBack, onUsageChanged, premi
 
   return <main className="premium-page assessment-history-page">
     <div className="premium-wrap">
-      <button className="premium-back" onClick={onBack}><ArrowLeft size={17}/> Back to Practice Tests</button>
+      <button className="premium-back" onClick={onBack}><ArrowLeft size={17}/> Back to Practice Exams</button>
       <header className="premium-management-heading assessment-history-heading">
         <div><h1>Test history</h1><p>Review your results and compare attempts on the same version of a test.</p></div>
         {premiumAccess && reviewTokensRemaining != null && <p className="assessment-review-balance">{reviewTokensRemaining.toLocaleString()} AI explanation tokens left today</p>}

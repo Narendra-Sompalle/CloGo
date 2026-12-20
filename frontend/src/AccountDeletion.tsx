@@ -6,7 +6,7 @@ const googleVerificationMessages: Record<string, string> = {
   cancelled: 'Google verification was cancelled. You can try again.',
   expired: 'Google verification expired. Please try again.',
   failed: 'We couldn’t verify your Google account. Please try again.',
-  wrong_account: 'Choose the Google account you use to sign in to Cloud Learning.',
+  wrong_account: 'Choose the Google account you use to sign in to CloGo.',
 }
 
 export default function AccountDeletion({ email, usesGoogle, onDeleteAccount }: {
@@ -80,7 +80,7 @@ export default function AccountDeletion({ email, usesGoogle, onDeleteAccount }: 
       <div className="settings-delete-copy">
         <p>Before continuing, review what will happen when you delete <b>{email}</b>.</p>
         <ul>
-          <li>Your Cloud Learning account and connected sign-in details will be deleted.</li>
+          <li>Your CloGo account and connected sign-in details will be deleted.</li>
           <li>Your course progress, certificates, quiz and exam attempts, and saved learning data will be permanently removed.</li>
           <li>Offline lesson copies saved on this device will be removed.</li>
           <li>You will be signed out. This action cannot be undone.</li>
@@ -98,11 +98,11 @@ export default function AccountDeletion({ email, usesGoogle, onDeleteAccount }: 
         <button className="settings-delete-close" type="button" onClick={close} disabled={busy} aria-label="Close confirmation"><X size={19}/></button>
         <span className="settings-delete-dialog-icon"><X size={20}/></span>
         <h2 id="delete-account-title">Confirm account deletion</h2>
-        <p id="delete-account-description">Deleting your Cloud Learning account permanently removes your profile and learning data.</p>
+        <p id="delete-account-description">Deleting your CloGo account permanently removes your profile and learning data.</p>
         {usesGoogle ? (
           <p>{googleVerified
-            ? 'Google account verified. Confirm below to delete your Cloud Learning account.'
-            : 'Verify with the Google account you use for Cloud Learning. You’ll come back here to confirm deletion.'}</p>
+            ? 'Google account verified. Confirm below to delete your CloGo account.'
+            : 'Verify with the Google account you use for CloGo. You’ll come back here to confirm deletion.'}</p>
         ) : <>
           <label htmlFor="delete-account-password">Current password</label>
           <input id="delete-account-password" type="password" autoComplete="current-password" autoFocus

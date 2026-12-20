@@ -61,7 +61,7 @@ def submission_payload(session, payload):
 
 def sweep_expired_exams(factory):
     from app.api.routes.final_exams import submit_final_exam
-    from app.api.routes.practice_tests import submit_practice_test
+    from app.api.routes.practice_tests import _submit_practice_attempt
     from app.schemas.final_exams import FinalExamSubmitRequest
     from app.schemas.practice_tests import PracticeTestSubmitRequest
 
@@ -80,8 +80,7 @@ def sweep_expired_exams(factory):
                 if kind == "final":
                     submit_final_exam(attempt_id, FinalExamSubmitRequest(answers=[]), db)
                 else:
-                    submit_practice_test(attempt_id, PracticeTestSubmitRequest(answers=[]),
-                                         learner_id=session.learner_id, db=db)
+                    _submit_practice_attempt(attempt_id, PracticeTestSubmitRequest(answers=[]), session.learner_id, db)
             except HTTPException as exc:
                 db.rollback()
                 if exc.status_code == 404:

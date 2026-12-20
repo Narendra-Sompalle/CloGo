@@ -1,5 +1,8 @@
 """Publish private PDFs and reconcile their one-time payments."""
 
+import asyncio
+from datetime import datetime, timedelta, timezone
+import logging
 import re
 from urllib.parse import urlparse
 from uuid import UUID
@@ -7,14 +10,17 @@ from uuid import UUID
 import httpx
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import models as m
 from app.core.config import settings
 from app.services.payments import dump_checkout_mode
-from app.models.exam_dumps import ExamDump, ExamDumpPurchase, ExamDumpRefund
+from app.models.exam_dumps import ExamDump, ExamDumpPurchase, ExamDumpRefund, GuestExamDumpPurchase, GuestExamDumpRefund
 from app.schemas.onboarding import OnboardExamDump
+from app.services.mailer import send_branded_email
+
+logger = logging.getLogger(__name__)
 
 
 def credential_dump(db: Session, credential_id: UUID) -> ExamDump | None:
@@ -82,7 +88,7 @@ def save_dump(
     return dump
 
 
-def _confirm_paid(purchase: ExamDumpPurchase, link: dict, payment: dict) -> None:
+def _confirm_paid(purchase: ExamDumpPurchase | GuestExamDumpPurchase, link: dict, payment: dict) -> None:
     card = payment.get("card")
     method_matches = (
         payment.get("method") == "upi" if purchase.payment_method == "upi" else
@@ -106,7 +112,7 @@ def _confirm_paid(purchase: ExamDumpPurchase, link: dict, payment: dict) -> None
         raise HTTPException(409, "Dump order already has a different payment")
 
 
-def reconcile_dump_payment(purchase: ExamDumpPurchase) -> None:
+def reconcile_dump_payment(purchase: ExamDumpPurchase | GuestExamDumpPurchase) -> None:
     """Check an account's saved payment link if the webhook has not arrived."""
     base_url = settings.razorpay_api_base_url.rstrip("/")
     if dump_checkout_mode() is None or urlparse(base_url).scheme != "https":
@@ -150,14 +156,14 @@ def process_dump_event(db: Session, body: dict) -> dict | None:
     payment = (entities.get("payment") or {}).get("entity") or {}
     refund = (entities.get("refund") or {}).get("entity") or {}
 
-    if link.get("id"):
-        match = ExamDumpPurchase.provider_checkout_id == link["id"]
-    elif refund.get("payment_id"):
-        match = ExamDumpPurchase.provider_payment_id == refund["payment_id"]
-    else:
+    if not link.get("id") and not refund.get("payment_id"):
         return None
-    purchase = db.scalar(select(ExamDumpPurchase).where(match).with_for_update())
-    if purchase is None:
+    for model, refund_model in ((ExamDumpPurchase, ExamDumpRefund), (GuestExamDumpPurchase, GuestExamDumpRefund)):
+        match = model.provider_checkout_id == link["id"] if link.get("id") else model.provider_payment_id == refund["payment_id"]
+        purchase = db.scalar(select(model).where(match).with_for_update())
+        if purchase is not None:
+            break
+    else:
         return None
 
     event = body["event"]
@@ -170,16 +176,53 @@ def process_dump_event(db: Session, body: dict) -> dict | None:
         amount = refund.get("amount")
         if not isinstance(refund_id, str) or not refund_id:
             raise HTTPException(422, "Dump refund is missing its provider reference")
-        if db.get(ExamDumpRefund, refund_id) is None:
+        if db.get(refund_model, refund_id) is None:
             if not (
                 refund.get("status") == "processed" and refund.get("currency") == purchase.currency
                 and type(amount) is int and 0 < amount <= purchase.amount_minor - purchase.refunded_minor
             ):
                 raise HTTPException(422, "Invalid dump refund")
-            db.add(ExamDumpRefund(provider_refund_id=refund_id, purchase_id=purchase.id))
+            db.add(refund_model(provider_refund_id=refund_id, purchase_id=purchase.id))
             purchase.refunded_minor += amount
             if purchase.refunded_minor == purchase.amount_minor:
                 purchase.status = "refunded"
 
     db.commit()
     return {"received": True}
+
+
+def deliver_guest_dump_emails(factory) -> None:
+    for _ in range(10):
+        with factory() as db:
+            now = datetime.now(timezone.utc)
+            order = db.scalar(select(GuestExamDumpPurchase).where(
+                GuestExamDumpPurchase.status == "paid",
+                GuestExamDumpPurchase.email_sent_at.is_(None),
+                or_(GuestExamDumpPurchase.email_retry_at.is_(None), GuestExamDumpPurchase.email_retry_at <= now),
+            ).order_by(GuestExamDumpPurchase.expires_at).limit(1).with_for_update(skip_locked=True))
+            if order is None:
+                return
+            exam = db.get(m.CertificationExam, order.exam_id)
+            name = exam.name if exam else "Your practice exam"
+            sent = send_branded_email(
+                order.guest_email, None,
+                subject=f"Your CloGo PDF for {name}",
+                body=f"Your payment for the {name} PDF is confirmed. Use the link below to download it.",
+                action_label="Download your PDF",
+                action_url=f"{settings.oauth_frontend_url}/practice-arena#dump-download={order.guest_download_token}",
+                footer="Keep this email so you can download your purchase again.",
+            )
+            if sent:
+                order.email_sent_at = now
+            else:
+                order.email_retry_at = now + timedelta(minutes=10)
+            db.commit()
+
+
+async def run_guest_dump_delivery(factory) -> None:
+    while True:
+        try:
+            await asyncio.to_thread(deliver_guest_dump_emails, factory)
+        except Exception as error:
+            logger.warning("Guest PDF email delivery failed (%s)", type(error).__name__)
+        await asyncio.sleep(10)

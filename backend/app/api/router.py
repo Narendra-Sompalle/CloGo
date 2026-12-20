@@ -22,7 +22,7 @@ from app.api.routes.active_duels import router as active_duels_router
 from app.api.routes.coins import router as coins_router
 from app.api.routes.discussions import router as discussions_router
 from app.api.routes.learner_follows import router as learner_follows_router
-from app.api.routes.exam_dumps import router as exam_dumps_router
+from app.api.routes.exam_dumps import guest_router as guest_exam_dumps_router, router as exam_dumps_router
 from app.api.routes.payments import router as payments_router
 
 api_router = APIRouter()
@@ -36,6 +36,7 @@ api_router.include_router(content_router)
 api_router.include_router(assets_router)
 api_router.include_router(practice_tests_router)
 api_router.include_router(exam_dumps_router)
+api_router.include_router(guest_exam_dumps_router)
 api_router.include_router(final_exams_router)
 api_router.include_router(auth_router)
 api_router.include_router(administrators_router)

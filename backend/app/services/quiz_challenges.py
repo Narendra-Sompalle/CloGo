@@ -155,7 +155,8 @@ def recommendations(db: Session, actor: m.Learner, course_id=None, *, active_onl
             nonce = hashlib.sha256(version.isoformat().encode()).hexdigest()[:12] if version else None
             people[key] = {'selection_key': hashlib.sha256(f'{actor.id}:{person.id}:{active_only}'.encode()).hexdigest(),
                 'display_name': public_name(person), 'match_label': enrollment.challenge_label,
-                'xp': earned_xp, 'available_xp': max(0, (balance or 0) - (reserved or 0)),
+                'xp': earned_xp, 'total_xp': balance or 0,
+                'available_xp': max(0, (balance or 0) - (reserved or 0)),
                 'challenge_eligible': balance is not None and not refund_debt and balance - (reserved or 0) >= minimum,
                 'required_xp': minimum,
                 'avatar_url': f'/api/v1/learner-profiles/{person.profile_key}/avatar?v={nonce}' if nonce else None,

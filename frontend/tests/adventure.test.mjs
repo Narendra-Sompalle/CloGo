@@ -146,7 +146,10 @@ test('navigation uses persisted mastery for XP and never invents a missing walle
     ),
   )
   assert.match(html, /100 XP/)
-  assert.match(html, /2 day streak/)
+  const streakBadge = html.match(/<button[^>]*aria-label="View study streak"[^>]*>[\s\S]*?<\/button>/)?.[0]
+  assert.ok(streakBadge)
+  assert.match(streakBadge, /aria-label="2 day streak"><b[^>]*>2<\/b>/)
+  assert.doesNotMatch(streakBadge, />day streak</)
   assert.match(html, /aria-label="Available XP"[^>]*><b[^>]*>—/)
   assert.doesNotMatch(html, /Practice hearts|adv-hearts|adv-quiz-hearts/)
   assert.doesNotMatch(html, /Switch cloud learning track/)
@@ -228,7 +231,7 @@ test('lesson controls stay outside the document without adding a heading or cove
   assert.match(html, /lesson-reader-tools/)
   assert.match(html, /14 min read/)
   assert.match(html, /aria-label="Save for offline"/)
-  assert.match(html, /aria-label="Ask Cloudpath"/)
+  assert.match(html, /aria-label="Ask CloGo"/)
   assert.doesNotMatch(html, /<h1|<img|lesson-cover/)
 })
 
@@ -246,7 +249,7 @@ test('lesson controls expose saving and unavailable bot states with accessible f
     html,
     /aria-label="Saving…"[^>]*disabled=""[^>]*aria-busy="true"/,
   )
-  assert.match(html, /aria-label="Ask Cloudpath"[^>]*disabled=""/)
+  assert.match(html, /aria-label="Ask CloGo"[^>]*disabled=""/)
   assert.match(html, /AI tools require an internet connection/)
   assert.match(html, /role="alert">Storage is full\./)
 })

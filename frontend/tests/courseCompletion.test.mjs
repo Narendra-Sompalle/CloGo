@@ -185,7 +185,7 @@ test('certificate PNG and PDF requests use authenticated binary endpoints for th
   } finally { globalThis.fetch = previous }
 })
 
-test('LinkedIn manual posting shows the exact certificate and upload steps before leaving Cloudpath', () => {
+test('LinkedIn manual posting shows the exact certificate and upload steps before leaving CloGo', () => {
   const file = new File(['certificate'], 'CP-1234.png', { type: 'image/png' })
   const html = renderToStaticMarkup(React.createElement(CertificatePostGuide, { platform: 'LinkedIn', courseName: course.name, file, onDownload: noop, onCopyImage: noop, onCopyCaption: noop, onClose: noop }))
   for (const label of ['Post your certificate on LinkedIn', 'Cloud Foundations', 'CP-1234.png', 'does not attach the certificate automatically', 'Download image for LinkedIn', 'Copy certificate image', 'Copy post caption', 'Start a post', 'Photo', 'Upload from computer', 'Open LinkedIn']) assert.ok(html.includes(label), label)

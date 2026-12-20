@@ -67,7 +67,7 @@ def get_learner(learner_id: uuid.UUID, db: Session = Depends(get_db)):
     "/api/v1/learners/{learner_id}/certifications",
     tags=["learners"],
     summary="List external provider certifications",
-    description="Requires the cloudpath_session cookie and learner ownership. This list is independent of certification recommendations and excludes Cloudpath course awards.",
+    description="Requires the cloudpath_session cookie and learner ownership. This list is independent of certification recommendations and excludes CloGo course awards.",
     response_model=list[LearnerProviderCertificationResponse],
     dependencies=[Depends(require_session_cookie)],
 )
@@ -362,7 +362,7 @@ def credential_recommendations(learner_id: uuid.UUID, db: Session = Depends(get_
         m.LearnerCredential.credential_id.is_not(None),
         m.LearnerCredential.verification_status != "rejected",
     )
-    # A Cloudpath course certificate may link to one or more catalog credentials.
+    # A CloGo course certificate may link to one or more catalog credentials.
     # Treat those as completed inputs to the same curated roadmap without recording
     # them as externally issued vendor certifications.
     earned_course_credential_ids = select(m.PathCredential.credential_id).join(
@@ -406,7 +406,7 @@ def credential_recommendations(learner_id: uuid.UUID, db: Session = Depends(get_
         rationale = recommendation.rationale
         if source_certificate:
             rationale = (
-                f"Based on your Cloudpath course certificate for "
+                f"Based on your CloGo course certificate for "
                 f"{source_certificate.course_title_snapshot}: {rationale}"
             )
         result.append({

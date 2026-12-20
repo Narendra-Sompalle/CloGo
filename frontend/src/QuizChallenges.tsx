@@ -2,7 +2,7 @@ import { isInlineDropdown } from './questionBank'
 import { motion } from 'framer-motion'
 import { ArrowRight, BookOpen, History, Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, RefreshCw, Send, ShieldBan, Trophy } from 'lucide-react'
+import { ArrowLeft, Send, ShieldBan, Trophy } from 'lucide-react'
 import { challengeApi, QUIZ_CHALLENGE_STAKE, type Challenge, type ChallengePerson, type ChallengeBank, type ChallengeQuestion, type ChallengeCourse, type ChallengeBlock, type ChallengeReview } from './challengeApi'
 import { PracticeQuestionRenderer, ReviewAnswerDisplay, ExamPrompt, type QuestionResponse } from './PracticeTest'
 import { normalizeChallengeQuestion } from './challengeQuestion'
@@ -24,16 +24,15 @@ export const canAnswerChallenge = (challenge: Challenge) =>
     (challenge.status === 'pending' &&
       challenge.direction === 'sent' &&
       !challenge.challenger_first))
-export function ChallengeDetailHeader({ challenge, working, online, onRefresh }: {
-  challenge: Challenge; working: boolean; online: boolean; onRefresh: () => void
-}) {
+export function ChallengeDetailHeader({ challenge }: { challenge: Challenge }) {
   const answering = canAnswerChallenge(challenge) && !!challenge.questions?.length
-  return <div className="challenge-heading"><div><span className={`challenge-status ${challenge.status}`}>{statusLabel(challenge)}</span><h2>{challenge.quiz_title}</h2><p>{challenge.course_name} · {challenge.question_count} questions · {challenge.direction === 'sent' ? challenge.status === 'draft' ? 'Preparing for' : 'Sent to' : 'From'} {challenge.opponent.display_name}</p></div>{answering ? <span className="challenge-timed-badge">15 seconds per question</span> : <button type="button" className="button subtle-button" disabled={working || !online} onClick={onRefresh}><RefreshCw size={15}/>Refresh</button>}</div>
+  return <div className="challenge-heading"><div><span className={`challenge-status ${challenge.status}`}>{statusLabel(challenge)}</span><h2>{challenge.quiz_title}</h2><p>{challenge.course_name} · {challenge.question_count} questions · {challenge.direction === 'sent' ? challenge.status === 'draft' ? 'Preparing for' : 'Sent to' : 'From'} {challenge.opponent.display_name}</p></div>{answering && <span className="challenge-timed-badge">15 seconds per question</span>}</div>
 }
-export function ChallengePlayPanel({ challenge, questionIndex, answers, onQuestion, onAnswer, onSubmitAnswer, working, online }: {
+export function ChallengePlayPanel({ challenge, questionIndex, answers, onQuestion, onAnswer, onSubmitAnswer, onRetry, working, online }: {
   challenge: Challenge; questionIndex: number; onQuestion: (index: number) => void
   answers: Record<string, QuestionResponse>; onAnswer: (id: string, value: QuestionResponse) => void
   onSubmitAnswer: (answers?: Record<string, QuestionResponse>) => void
+  onRetry: () => void
   working: boolean; online: boolean
 }) {
   const questions = challenge.questions ?? []
@@ -63,7 +62,7 @@ export function ChallengePlayPanel({ challenge, questionIndex, answers, onQuesti
     const timer = window.setInterval(tick, 100)
     return () => window.clearInterval(timer)
   }, [challenge.id, questionIndex, questions.length])
-  if (!questions.length) return <p className="feature-error" role="alert">Your questions could not be loaded. Use Refresh to try again.</p>
+  if (!questions.length) return <p className="feature-error" role="alert">Your questions could not be loaded. <button type="button" className="text-link" disabled={working || !online} onClick={onRetry}>Try again</button></p>
   const question = questions[questionIndex]
   return <AdventureDialog title={`Challenge question ${questionIndex + 1} of ${totalQuestions}`} onClose={() => {}} className="challenge-question-dialog">
     <section className="challenge-play" aria-label="Challenge question">
@@ -239,14 +238,14 @@ export default function QuizChallenges({ learnerId, online, openChallengeId = ''
     {activeId ? <>
       <button className="back-link" disabled={working} onClick={() => { setActiveId(''); setActive(null); setError('') }}><ArrowLeft size={15}/>All challenges</button>
       {detailLoading ? <p role="status">Loading challenge…</p> : active && <article className="challenge-panel">
-        <ChallengeDetailHeader challenge={active} working={working} online={online} onRefresh={() => setRefresh(value => value + 1)}/>
+        <ChallengeDetailHeader challenge={active}/>
         <div className="challenge-terms">{active.xp_stake && <span>{active.xp_stake.per_question} XP per question</span>}{active.status !== 'draft' && <span>Deadline: {dateTime(active.expires_at)}</span>}</div>
         <ChallengeCoinResult xpStake={active.xp_stake}/>
         {active.status === 'pending' && (active.direction === 'received' ? <div className="challenge-actions"><button className="button primary" disabled={working || !online || !active.challenger_submitted} onClick={() => void act(async () => { setActive(await challengeApi.decide(active.id, 'accept')) })}>Accept challenge · {invitationTimeLeft(inviteSecondsLeft)}</button><button className="button subtle-button" disabled={working || !online} onClick={() => void act(async () => { setActive(await challengeApi.decide(active.id, 'decline')) })}>Decline</button></div> : <p className="challenge-message" role="status">{active.my_submitted ? <>Your answers are submitted. {active.opponent.display_name} can accept and answer now. Invite closes in {invitationTimeLeft(inviteSecondsLeft)}.</> : <>Answer your questions to send the challenge to {active.opponent.display_name}.</>}</p>)}
         {active.status === 'declined' && <p className="challenge-message">This invitation was declined. Your answers were not shared with your opponent.</p>}
         {active.status === 'expired' && !active.results && <p className="challenge-message">This invitation expired before your opponent responded. Your answers were not shared.</p>}
         {(active.status === 'accepted' || active.status === 'draft') && active.my_submitted && <p className="challenge-message">Your answers are submitted. Results unlock when both learners finish or the accepted challenge expires.</p>}
-        {canAnswerChallenge(active) && <ChallengePlayPanel key={`${active.id}-${refresh}`} challenge={active} questionIndex={questionIndex} onQuestion={setQuestionIndex} answers={answers} onAnswer={(id, value) => setAnswers(current => ({ ...current, [id]: value }))} onSubmitAnswer={submit} working={working} online={online}/>}
+        {canAnswerChallenge(active) && <ChallengePlayPanel key={`${active.id}-${refresh}`} challenge={active} questionIndex={questionIndex} onQuestion={setQuestionIndex} answers={answers} onAnswer={(id, value) => setAnswers(current => ({ ...current, [id]: value }))} onSubmitAnswer={submit} onRetry={() => setRefresh(value => value + 1)} working={working} online={online}/>}
         {active.results && <><div className="challenge-score"><Trophy size={22}/><h2>{active.results.outcome === 'unfinished' ? 'Expired · No winner' : active.results.outcome === 'tie' ? 'It’s a tie' : active.results.outcome === 'won' ? 'You won' : 'Challenge complete · You lost'}</h2><p>You: {active.results.my_score}/{active.question_count} · {active.opponent.display_name}: {active.results.opponent_score}/{active.question_count}</p>{active.results.outcome === 'unfinished' && <small>Both learners did not finish before the deadline. Missing submissions score zero.</small>}</div><>{premiumAccess !== false && active.review_available !== false && !!active.review?.length ? <>
           <h2>Question review</h2>
           {active.review.map(question => <ChallengeQuestionReview key={`${active.id}-${question.id}`} question={question}
@@ -268,12 +267,12 @@ export default function QuizChallenges({ learnerId, online, openChallengeId = ''
         <form onSubmit={send} className={`challenge-compose${recipient ? ' is-ready' : ' is-idle'}`}><span className="challenge-entry-meta"><Zap size={15} aria-hidden="true"/><span><b>{QUIZ_CHALLENGE_STAKE} XP reservation</b><small>5 XP per question</small></span></span>{recipient && <button className="button primary" disabled={loading || quizLoading || working || !online || !course || !bank?.available || availableXp !== null && availableXp < QUIZ_CHALLENGE_STAKE} type="submit"><Send size={15}/>{working ? 'Sending…' : 'Send challenge'}</button>}</form>
       </section>
       <section className="challenge-panel challenge-history-panel" aria-labelledby="challenge-history-heading">
-        <div className="challenge-history-toolbar"><h2 id="challenge-history-heading">Challenge history</h2><div className="challenge-history-tools"><div className="challenge-tabs" role="group" aria-label="Challenge history filter">{['all', 'sent', 'received'].map(value => <button type="button" key={value} aria-pressed={direction === value} className={direction === value ? 'selected' : ''} onClick={() => { setDirection(value); setPage(0); setHistoryExpanded(false) }}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div><button className="challenge-refresh" type="button" aria-label="Refresh challenge history" title="Refresh history" disabled={!online || working || loading} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={17} className={loading ? 'is-refreshing' : ''}/></button></div></div>
+        <div className="challenge-history-toolbar"><h2 id="challenge-history-heading">Challenge history</h2><div className="challenge-history-tools"><div className="challenge-tabs" role="group" aria-label="Challenge history filter">{['all', 'sent', 'received'].map(value => <button type="button" key={value} aria-pressed={direction === value} className={direction === value ? 'selected' : ''} onClick={() => { setDirection(value); setPage(0); setHistoryExpanded(false) }}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></div></div>
         {loading && rows.length === 0 && <div className="challenge-history-skeleton" role="status"><span className="sr-only">Loading challenge history…</span><i/><i/><i/></div>}
-        {!loading && rows.length === 0 && <div className="challenge-empty-state"><span className="challenge-empty-icon" aria-hidden="true"><History size={25}/></span><h3>{!online ? 'Your history is offline' : loadError ? 'Couldn’t load history' : `No ${direction === 'all' ? '' : `${direction} `}challenges yet`}</h3><p>{!online ? 'Connect to see your past challenges.' : loadError ? 'Use refresh to try again.' : direction === 'all' ? 'Send a challenge to get things started.' : `Your ${direction} challenges will appear here.`}</p></div>}
+        {!loading && rows.length === 0 && <div className="challenge-empty-state" role="status"><span className="challenge-empty-icon" aria-hidden="true"><History size={19}/></span><h3>{!online ? 'Your history is offline' : loadError ? 'Couldn’t load history' : `No ${direction === 'all' ? '' : `${direction} `}challenges yet`}</h3>{(!online || loadError || direction === 'all') && <p>{!online ? 'Connect to see your past challenges.' : loadError ? 'Try again using the link above.' : 'Your sent and received challenges will appear here.'}</p>}</div>}
         <div className="challenge-history">{(historyExpanded ? rows : rows.slice(0, 3)).map(row => <motion.button type="button" layout whileHover={{ x: 3 }} whileTap={{ scale: .99 }} key={row.id} onClick={() => open(row)}><span className="adv-duel-avatar" aria-hidden="true">{row.opponent.display_name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span><span className="challenge-history-copy"><b>{row.opponent.display_name}</b><small>{row.course_name}</small><small>{row.direction === 'sent' ? 'Sent' : 'Received'} · {dateTime(row.created_at)}</small><span className={`challenge-status ${row.status}`}>{statusLabel(row)}</span></span><span className="adv-duel-history-score">{row.results ? `${row.results.my_score} : ${row.results.opponent_score}` : <ArrowRight size={17}/>}</span></motion.button>)}</div>{!historyExpanded && rows.length > 3 && <button type="button" className="challenge-history-more" onClick={() => setHistoryExpanded(true)}>See more challenges<ArrowRight size={15}/></button>}{historyExpanded && <button type="button" className="challenge-history-more" onClick={() => { setHistoryExpanded(false); setPage(0) }}>Show less</button>}{historyExpanded && (page > 0 || rows.length >= 50) && <div className="challenge-actions"><button className="button subtle-button" disabled={page === 0 || loading} onClick={() => setPage(value => value - 1)}>Previous</button><span>Page {page + 1}</span><button className="button subtle-button" disabled={rows.length < 50 || loading} onClick={() => setPage(value => value + 1)}>Next</button></div>}
       </section>
-      <details className="challenge-panel"><summary>Blocked challenge requests ({blocks.length})</summary>{blocks.length === 0 ? <p className="feature-note">No blocked challenge requests.</p> : blocks.map(person => <div className="challenge-block" key={person.challenge_id}><span>{person.display_name}{person.match_label ? ` · ${person.course_name} · Course label ${person.match_label}` : ''}</span><button className="button subtle-button" disabled={working || !online} onClick={() => void act(async () => { await challengeApi.block(person.challenge_id, false); setNotice('Challenge requests unblocked.') })}>Unblock</button></div>)}</details>
+      {blocks.length > 0 && <details className="challenge-panel"><summary>Blocked challenge requests ({blocks.length})</summary>{blocks.map(person => <div className="challenge-block" key={person.challenge_id}><span>{person.display_name}{person.match_label ? ` · ${person.course_name} · Course label ${person.match_label}` : ''}</span><button className="button subtle-button" disabled={working || !online} onClick={() => void act(async () => { await challengeApi.block(person.challenge_id, false); setNotice('Challenge requests unblocked.') })}>Unblock</button></div>)}</details>}
     </div>}
   </section>
 }

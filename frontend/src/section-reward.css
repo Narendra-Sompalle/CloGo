@@ -1,6 +1,5 @@
 .section-reward-dialog{box-sizing:border-box;inset:0;width:100%;max-width:none;height:100dvh;max-height:none;margin:0;padding:20px 24px;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;border:0;color:#202338;background:radial-gradient(ellipse at 50% 12%,#fff8df 0,transparent 34%),linear-gradient(145deg,#f9fcff,#f2f8ff 54%,#fffaf1)}
 .section-reward-dialog::-webkit-scrollbar{display:none}
-.section-reward-dialog::backdrop{background:#f5f9ff}
 .section-reward-dialog[open]{display:grid;place-items:center}
 .section-reward-dialog:focus{outline:none}
 .section-reward-content{position:relative;z-index:1;width:min(100%,760px);margin:auto}

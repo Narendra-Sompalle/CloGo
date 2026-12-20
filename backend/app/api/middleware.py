@@ -1,14 +1,18 @@
 """HTTP middleware and API exception handlers."""
 
+import asyncio
 import re
 import structlog
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy.exc import TimeoutError as DatabaseTimeout
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import settings
 from app.schemas import ErrorResponse
+from app.services.guest_browser import COOKIE_NAME as GUEST_COOKIE
 
 log = structlog.get_logger("cloudpath.api")
 
@@ -68,7 +72,7 @@ async def protect_cookie_writes(request: Request, call_next):
             r"https?://(localhost|127\.0\.0\.1)(:\d+)?", origin
         ))
         has_cookie = any(name in request.cookies for name in (
-            "cloudpath_session", "cloudpath_google_signup", "cloudpath_email_signup",
+            "cloudpath_session", "cloudpath_google_signup", "cloudpath_email_signup", GUEST_COOKIE,
         ))
         if (origin and origin.rstrip("/") not in allowed and not local_origin) or (
             has_cookie and (not origin or (origin.rstrip("/") not in allowed and not local_origin))
@@ -145,10 +149,70 @@ async def rate_limit_error(request: Request, exc: RateLimitExceeded):
     )
 
 
+def _database_busy_response(path: str) -> JSONResponse:
+    log.warning("database_busy", path=path)
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": "1"},
+        content=ErrorResponse(error={
+            "code": "database_busy",
+            "message": "The service is busy. Please try again shortly.",
+        }).model_dump(mode="json", exclude_none=True),
+    )
+
+
+async def database_busy(request: Request, exc: DatabaseTimeout):
+    return _database_busy_response(request.url.path)
+
+
+class DatabaseAdmissionMiddleware:
+    def __init__(self, app: ASGIApp, *, limit: int, timeout: float):
+        self.app = app
+        self.slots = asyncio.BoundedSemaphore(limit)
+        self.timeout = timeout
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope['type'] != 'http' or not (scope['path'].startswith('/api/') or scope['path'] == '/health/ready'):
+            await self.app(scope, receive, send)
+            return
+
+        # Wait before FastAPI schedules synchronous dependencies. Otherwise
+        # connection waiters can occupy the threads needed by active requests.
+        try:
+            async with asyncio.timeout(self.timeout):
+                await self.slots.acquire()
+        except TimeoutError:
+            await _database_busy_response(scope['path'])(scope, receive, send)
+            return
+
+        released = False
+
+        async def send_response(message: Message) -> None:
+            nonlocal released
+            if message['type'] == 'http.response.start' and any(
+                key == b'content-type' and value.startswith(b'text/event-stream')
+                for key, value in message.get('headers', ())
+            ):
+                # SSE handlers end their initial transaction before streaming.
+                self.slots.release()
+                released = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_response)
+        finally:
+            if not released:
+                self.slots.release()
+
+
 def register_api_middleware(app: FastAPI) -> None:
     app.middleware("http")(request_limit)
     app.middleware("http")(protect_cookie_writes)
+    app.add_middleware(DatabaseAdmissionMiddleware,
+                       limit=settings.database_pool_size + settings.database_max_overflow,
+                       timeout=settings.database_pool_timeout_seconds)
     app.add_exception_handler(HTTPException, http_error)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_exception_handler(Exception, unexpected_error)
     app.add_exception_handler(RateLimitExceeded, rate_limit_error)
+    app.add_exception_handler(DatabaseTimeout, database_busy)

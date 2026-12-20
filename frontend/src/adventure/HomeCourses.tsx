@@ -72,11 +72,11 @@ export default function HomeCourses({
           <div className="cp-featured-progress-copy">
             <strong>{featured.percent}%</strong>
             <span>{featured.topicsRead} of {featured.topicCount} topics read</span>
-            {continuation && <small>{continuation.stage === 'reading'
-              ? `Continue reading: ${continuation.topic.title}`
-              : `${continuation.title} · ${continuation.stage === 'retry' ? 'Quiz retry available' : 'Quiz pending'}`}</small>}
           </div>
           <Progress value={featured.percent} label={`${featured.course.name} progress`} className="course-progress-walk" walker/>
+          {continuation && <div className="cp-featured-continuation">{continuation.stage === 'reading'
+            ? `Continue reading: ${continuation.topic.title}`
+            : `${continuation.title} · ${continuation.stage === 'retry' ? 'Quiz retry available' : 'Quiz pending'}`}</div>}
         </article>
       )}
 

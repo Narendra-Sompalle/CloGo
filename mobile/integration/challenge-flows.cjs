@@ -24,12 +24,12 @@ module.exports = async ({ preview, command, evaluate, waitFor, navigate, click, 
     for (const width of [320, 1440]) {
       await command('Emulation.setDeviceMetricsOverride', { width, height:844, deviceScaleFactor:1, mobile:true })
       await shot(`practice-hub-${width}`)
-      check(`both activity cards remain inside the app at ${width}px`, await evaluate("(() => {const frame=document.querySelector('[data-testid=\"mobile-app-frame\"]').getBoundingClientRect();return ['Practice Tests','Challenges'].every(name=>{const r=document.querySelector('[aria-label=\"'+name+'\"]').getBoundingClientRect();return r.left>=frame.left&&r.right<=frame.right;});})()"))
+      check(`both activity cards remain inside the app at ${width}px`, await evaluate("(() => {const frame=document.querySelector('[data-testid=\"mobile-app-frame\"]').getBoundingClientRect();return ['Practice Exams','Challenges'].every(name=>{const r=document.querySelector('[aria-label=\"'+name+'\"]').getBoundingClientRect();return r.left>=frame.left&&r.right<=frame.right;});})()"))
     }
     await command('Emulation.setDeviceMetricsOverride', { width:390, height:844, deviceScaleFactor:1, mobile:true })
-    check('Practice hub exposes two activity cards without duplicate section tabs', await evaluate("Boolean(document.querySelector('[role=\"button\"][aria-label=\"Practice Tests\"]')) && Boolean(document.querySelector('[role=\"button\"][aria-label=\"Challenges\"]')) && !document.querySelector('[role=\"tab\"][aria-label=\"Challenges\"]')"))
-    await click('Practice Tests'); await waitFor('test catalog', "location.pathname === '/practice-tests' && document.body.innerText.includes('[Synthetic demo] Test exam')")
-    check('Practice Tests still loads its backend exam catalog', true)
+    check('Practice hub exposes two activity cards without duplicate section tabs', await evaluate("Boolean(document.querySelector('[role=\"button\"][aria-label=\"Practice Exams\"]')) && Boolean(document.querySelector('[role=\"button\"][aria-label=\"Challenges\"]')) && !document.querySelector('[role=\"tab\"][aria-label=\"Challenges\"]')"))
+    await click('Practice Exams'); await waitFor('test catalog', "location.pathname === '/practice-tests' && document.body.innerText.includes('[Synthetic demo] Test exam')")
+    check('Practice Exams still loads its backend exam catalog', true)
     await shot('practice-tests')
     await click('Back to Practice'); await waitFor('hub back from tests', "location.pathname === '/practice'")
     await click('Challenges'); await waitFor('challenge section', "location.pathname === '/challenges' && document.body.innerText.includes('Offline')")
@@ -42,7 +42,7 @@ module.exports = async ({ preview, command, evaluate, waitFor, navigate, click, 
     await click('Challenges'); await waitFor('reopen challenges', "location.pathname === '/challenges' && document.body.innerText.includes('Offline')")
     await waitFor('opponent list', "document.body.innerText.includes('Integration Learner B')")
     await shot('opponents')
-    check('opponent selection removes the brand header and bottom tabs', await evaluate("document.body.innerText.includes('Select Opponent') && ![...document.querySelectorAll('[role=\"tab\"][aria-label=\"Practice\"], [aria-label=\"Cloud Learning home\"]')].some(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')"))
+    check('opponent selection removes the brand header and bottom tabs', await evaluate("document.body.innerText.includes('Select Opponent') && ![...document.querySelectorAll('[role=\"tab\"][aria-label=\"Practice\"], [aria-label=\"CloGo home\"]')].some(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')"))
     check('search starts collapsed to leave room for player rows', await evaluate("!document.querySelector('[aria-label=\"Search learners\"]')"))
     const fixture = (await api('/api/v1/__mobile_integration__')).data
     if (fixture.roster_fixture || fixture.leaderboard_fixture) {

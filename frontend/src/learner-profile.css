@@ -82,5 +82,5 @@
 .catalog-screen .catalog-card .card-button{justify-content:center;min-height:46px;margin-top:auto}
 .catalog-screen .catalog-card .course-completed-badge{align-self:flex-start;margin-bottom:8px}
 @media(max-width:1200px){.catalog-screen .catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:680px){.catalog-screen .catalog-grid{grid-template-columns:1fr}.catalog-screen .catalog-tools{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px;gap:10px}.catalog-screen .catalog-tools .search-field{grid-column:1/-1}.catalog-screen .catalog-card{padding:22px}.catalog-screen .catalog-filter-heading{align-items:flex-start;gap:14px}.catalog-screen .catalog-refresh-button{flex-shrink:0}}
+@media(max-width:680px){.catalog-screen .catalog-grid{grid-template-columns:1fr}.catalog-screen .catalog-tools{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px;gap:10px}.catalog-screen .catalog-tools .search-field{grid-column:1/-1}.catalog-screen .catalog-card{padding:22px}.catalog-screen .catalog-filter-heading{align-items:flex-start;gap:14px}}
 .catalog-screen .catalog-tools .search-field{max-width:none}

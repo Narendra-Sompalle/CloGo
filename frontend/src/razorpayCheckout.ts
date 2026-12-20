@@ -56,7 +56,7 @@ export async function openRazorpayCheckout(details: CheckoutDetails, checkout?: 
     const modal = new Checkout({
       key: details.key_id,
       subscription_id: details.subscription_id,
-      name: 'Cloud Learning Premium',
+      name: 'CloGo Premium',
       prefill: { email: details.email },
       handler: resolve,
       modal: { ondismiss: () => resolve(null) },

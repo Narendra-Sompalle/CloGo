@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, ChevronRight, Zap, Palette, PencilLine, RefreshCw, UserCheck, UserPlus, Users } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, Zap, Palette, PencilLine, UserCheck, UserPlus, Users } from 'lucide-react'
 import { ApiError } from './api'
 import { followsChanged, learnerProfileApi, type ConnectionKind, type FollowRequests, type LearnerConnection, type LearnerProfile as Profile, type OwnConnections } from './learnerProfileApi'
 import './learner-profile.css'
@@ -55,7 +55,7 @@ export default function LearnerProfileScreen({ profileKey, online, onBack, onOwn
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update follow request.') }
     finally { working.current = false; setBusy(false) }
   }
-  return <section className="learner-public-screen"><div className="learner-public-toolbar"><button className="text-link" onClick={onBack}><ArrowLeft size={17}/>Back to leaderboard</button><button className="button subtle-button" disabled={!online || busy || loading} onClick={() => setRevision(value => value + 1)}><RefreshCw size={15}/>Refresh</button></div>
+  return <section className="learner-public-screen"><div className="learner-public-toolbar"><button className="text-link" onClick={onBack}><ArrowLeft size={17}/>Back to leaderboard</button></div>
     {!online ? <p role="status">Connect to view learner profiles and manage follow requests.</p> : loading && !profile ? <p role="status">Loading learner profile…</p> : profile ? <LearnerProfileCard profile={profile} online={online} busy={busy} message={message} error={error}
       onFollow={() => void act(() => learnerProfileApi.follow(profileKey), value => value.relationship === 'accepted' ? `You are now following ${value.display_name}.` : 'Follow request sent.')}
       onRemove={() => void act(() => learnerProfileApi.unfollow(profileKey), profile.relationship === 'pending' ? 'Follow request cancelled.' : 'You are no longer following this learner.')}
@@ -117,7 +117,7 @@ export function OwnFollowSummary({ online, onOpen, name, email, onNameChanged, o
   }
   const currentName = data?.display_name || name
   return <section className="profile-card learner-own-follow-summary adv-own-profile" aria-label="My profile">
-    <div className="adv-own-profile-cover" aria-hidden="true"><span>THE CLOUD LEARNING EXPLORER CLUB</span><i/><i/></div>
+    <div className="adv-own-profile-cover" aria-hidden="true"><span>THE CloGo EXPLORER CLUB</span><i/><i/></div>
     <header className="own-profile-header">
       <div className="own-profile-identity">
         <span className="own-profile-avatar" aria-hidden="true">{cartoon.badge ? <img src={cartoon.badge} alt=""/> : initials(currentName)}</span>

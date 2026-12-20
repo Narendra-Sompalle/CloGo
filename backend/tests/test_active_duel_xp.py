@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from app import models as m
 from app.schemas.quiz_challenges import ChallengeAnswer
 from app.services import coins, quiz_challenges
+from conftest import grant_test_premium
 from test_quiz_challenges import seed_bank
 
 
@@ -20,6 +21,8 @@ def test_active_duel_awards_and_losses_are_per_player_and_settles_once(db_factor
 
     with db_factory() as db:
         first_id, second_id = actors[:2]
+        grant_test_premium(db, db.get(m.Learner, first_id))
+        grant_test_premium(db, db.get(m.Learner, second_id))
         first_wallet = coins.ensure_wallet(db, first_id)
         second_wallet = coins.ensure_wallet(db, second_id)
         first_wallet.balance = second_wallet.balance = 50

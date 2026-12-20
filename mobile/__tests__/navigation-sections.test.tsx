@@ -18,7 +18,7 @@ beforeEach(() => {
 })
 it('exposes and routes all public navigation destinations', async () => {
   const screen = await render(<MobileHeader active="leaderboard"/>)
-  for (const [name, route] of [['Learn', '/learn'], ['Leaderboard', '/leaderboard'], ['Discuss', '/discussions']]) {
+  for (const [name, route] of [['Courses', '/learn'], ['Leaderboard', '/leaderboard'], ['Community', '/discussions']]) {
     await fireEvent.press(screen.getByRole('button', { name: 'Open all sections' }))
     await fireEvent.press(screen.getByRole('link', { name }))
     expect(mockPush).toHaveBeenLastCalledWith(route)

@@ -72,8 +72,9 @@ async function main() {
     }
     await command('Page.enable'); await command('Network.enable'); await command('Runtime.enable')
     await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-    const waitFor = async (name, expression) => {
-      for (let attempt = 0; attempt < 80; attempt++) { if (await evaluate(expression).catch(() => false)) return; await delay(500) }
+    const waitFor = async (name, expression, timeoutMs = 40000) => {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) { if (await evaluate(expression).catch(() => false)) return; await delay(500) }
       const shot = await command('Page.captureScreenshot', { format: 'png' }).catch(() => null)
       if (shot) fs.writeFileSync(path.join(os.tmpdir(), 'mobile-integration-failure.png'), Buffer.from(shot.data, 'base64'))
       report.failureText = await evaluate('document.body.innerText')
@@ -81,7 +82,7 @@ async function main() {
       report.failureReading = await evaluate("[...document.querySelectorAll('[data-testid=\"lesson-reading-scroll\"],[aria-label=\"Reading progress\"]')].map(n=>({tag:n.tagName,id:n.getAttribute('data-testid'),attrs:n.outerHTML.slice(0,700),scrollHeight:n.scrollHeight,clientHeight:n.clientHeight,scrollTop:n.scrollTop}))")
       throw new Error(`Timed out waiting for ${name}. Visible text: ${(await evaluate('document.body.innerText')).slice(-600)}`)
     }
-    const navigate = async (route, marker) => { await command('Page.navigate', { url: new URL(route, preview).href }); await waitFor(marker, `document.body.innerText.includes(${JSON.stringify(marker)})`) }
+    const navigate = async (route, marker, timeoutMs) => { await command('Page.navigate', { url: new URL(route, preview).href }); await waitFor(marker, `document.body.innerText.includes(${JSON.stringify(marker)})`, timeoutMs) }
     const fill = async (label, value) => {
       await evaluate(`(() => { const input = [...document.querySelectorAll('[aria-label=' + ${JSON.stringify(JSON.stringify(label))} + ']')].find(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden'); if (!input) throw new Error('Missing input: ' + ${JSON.stringify(label)}); input.focus(); input.select(); })()`)
       await command('Input.insertText', { text: value })
@@ -92,7 +93,7 @@ async function main() {
     const api = async (route, options = {}) => evaluate(`(async () => { const response = await fetch(${JSON.stringify(route)}, { credentials: 'include', ...${JSON.stringify(options)}, headers: { 'Content-Type': 'application/json' } }); const data = await response.json(); return { status: response.status, data }; })()`)
     const clickContaining = async (name, role = 'button') => evaluate(`(() => { const node = [...document.querySelectorAll('[role="${role}"]')].find(item => item.textContent.includes(${JSON.stringify(name)}) && item.getClientRects().length); if (!node) throw new Error('Missing control containing ' + ${JSON.stringify(name)}); node.click(); })()`)
     const login = async suffix => {
-      await navigate('/login', 'Continue your learning')
+      await navigate('/login', 'Continue your learning', 120000)
       await fill('Email', invalidOnly ? 'mobile-connectivity-check@example.invalid' : `mobile-integration-${suffix}@example.invalid`)
       await fill('Password', invalidOnly ? 'NoRealAccount-2026' : 'Integration-only-passphrase-2026')
       await click('Sign in')
@@ -144,7 +145,7 @@ async function main() {
     await navigate('/profile', 'Integration Learner A')
     check('session survives a full browser page reload', true)
     await click('Edit name'); await fill('Display name', 'Integration Mobile A'); await click('Save name')
-    await waitFor('saved name', "document.body.innerText.includes('Name updated across your Cloud Learning account.')")
+    await waitFor('saved name', "document.body.innerText.includes('Name updated across your CloGo account.')")
     check('profile name edit reaches the actual backend', (await api('/api/v1/learner-profiles/me')).data.display_name === 'Integration Mobile A')
     await click('Settings', 'tab'); await fill('Weekly target minutes', '420'); await click('Save weekly goal')
     await waitFor('saved goal', "document.body.innerText.includes('Weekly study target saved.')")
@@ -186,13 +187,13 @@ async function main() {
     check('signed-in header does not repeat bottom navigation or account tools', await evaluate("!document.querySelector('[aria-label=\"Open all sections\"]') && !document.querySelector('[aria-label=\"Open profile\"]') && !document.querySelector('[aria-label=\"Open XP wallet\"]')"))
     await click('Courses', 'tab')
     await click('Completed')
-    await waitFor('completed courses filter', "document.body.innerText.includes('No matching paths')")
+    await waitFor('completed courses filter', "!document.body.innerText.includes('AWS learning path') && (document.body.innerText.includes('Data Fundamentals') || document.body.innerText.includes('No matching paths'))")
     await click('In progress')
     await waitFor('enrolled course filter', "document.body.innerText.includes('AWS learning path')")
     check('one course list retains progress and completion filters', true)
     await navigate('/practice', 'Build confidence')
-    await click('Practice Tests')
-    await waitFor('practice tests destination', "location.pathname === '/practice-tests' && document.body.innerText.includes('[Synthetic demo] Test exam')")
+    await click('Practice Exams')
+    await waitFor('practice exams destination', "location.pathname === '/practice-tests' && document.body.innerText.includes('[Synthetic demo] Test exam')")
     await click('Back to Practice')
     await waitFor('practice hub return', "location.pathname === '/practice'")
     await click('Challenges')
@@ -227,7 +228,7 @@ async function main() {
       ['community', '/discussions', 'Community', "document.body.innerText.includes('How do you keep a study habit?')"],
       ['leaderboard', '/leaderboard', 'Leaderboard', "!document.querySelector('[aria-label=\"Loading section\"]')"],
       ['profile', '/profile', 'Integration Mobile A', "!document.body.innerText.includes('Loading profile…')"],
-      ['practice', '/practice', 'Build confidence', "Boolean(document.querySelector('[aria-label=\"Practice Tests\"]'))"],
+      ['practice', '/practice', 'Build confidence', "Boolean(document.querySelector('[aria-label=\"Practice Exams\"]'))"],
       ['practice-tests', '/practice-tests', '[Synthetic demo] Test exam', "document.body.innerText.includes('[Synthetic demo] Test exam')"],
       ['challenges', '/challenges', 'Select Opponent', "Boolean(document.querySelector('[aria-label=\"Offline\"][aria-selected=\"true\"]'))"],
       ['wallet', '/wallet', 'Learning wallet', "document.body.innerText.includes('AVAILABLE XP')"],
@@ -278,7 +279,7 @@ async function main() {
     await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await navigate('/lesson/aws-learning/practice-topic-0', 'Practice topic 0')
     await waitFor('continuous lesson', "document.body.innerText.includes('Take topic quiz')")
-    check('lesson hides the main tabs for focused reading', await evaluate('![...document.querySelectorAll(\'[role="tab"]\')].some(node => node.textContent.trim() === "Learn")'))
+    check('lesson hides the main tabs for focused reading', await evaluate('![...document.querySelectorAll(\'[role="tab"]\')].some(node => node.textContent.trim() === "Courses")'))
     await click('Open study bot')
     if (providerStub) {
       await waitFor('AI availability', "document.body.innerText.includes('Simple English')")
@@ -367,7 +368,7 @@ async function main() {
     await click('View questions'); await click('Go to question 2')
     await waitFor('second saved result', "document.body.innerText.includes('2 of 20')")
     check('saved practice results expose question navigation', await evaluate("document.body.innerText.includes('2 of 20')"))
-    await click('Back to practice tests')
+    await click('Back to practice exams')
     await waitFor('practice list after review', "document.body.innerText.includes('[Synthetic demo] Test exam') && !document.body.innerText.includes('20 / 20')")
     check('practice result back action returns to test discovery', true)
     await navigate('/wallet', 'Learning wallet')
@@ -376,7 +377,7 @@ async function main() {
     fs.writeFileSync(path.join(os.tmpdir(), 'mobile-real-backend-wallet.png'), Buffer.from(image.data, 'base64'))
     check('wallet screen renders using actual API data', true)
     await navigate('/profile', 'Integration Mobile A')
-    await click('Sign out'); await waitFor('sign-out confirmation', "document.body.innerText.includes('Sign out of Cloud Learning?')")
+    await click('Sign out'); await waitFor('sign-out confirmation', "document.body.innerText.includes('Sign out of CloGo?')")
     await click('Stay signed in')
     check('cancelling sign-out keeps the account session', (await api('/api/v1/auth/me')).status === 200)
     await click('Sign out'); await click('Sign out', 'button', true)
@@ -386,6 +387,8 @@ async function main() {
     const b = await api('/api/v1/auth/me')
     check('second learner receives their own account', b.status === 200 && b.data.learner_id !== a.data.learner_id)
     check('learner B cannot read learner A private progress', [403, 404].includes((await api(`${learner}/progress`)).status))
+    const freeHistory = await api(`/api/v1/learners/${b.data.learner_id}/practice-tests`)
+    check('free learners cannot open Premium practice history', freeHistory.status === 403)
     await navigate('/profile', 'Integration Learner B')
     check('old learner name is absent after switching accounts', !(await evaluate('document.body.innerText')).includes('Integration Mobile A'))
     check('second learner has an independent study goal', (await api(`/api/v1/learners/${b.data.learner_id}/study-goal`)).data.weekly_minutes === 300)

@@ -23,6 +23,10 @@ const formatPrice = (amount: number, currency: string) =>
 async function downloadPdf(path: string, filename: string, signal?: AbortSignal) {
   const blob = await apiBlob(`${path}/download`, { signal })
   if (signal?.aborted) return
+  savePdf(blob, filename)
+}
+
+function savePdf(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -33,13 +37,42 @@ async function downloadPdf(path: string, filename: string, signal?: AbortSignal)
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
-function DumpCheckoutDialog({ status, paymentMethod, busy, online, error, notice, onMethodChange, onClose, onPay, onCheck }: {
+export function GuestDumpDownload({ token }: { token: string }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const download = async () => {
+    setBusy(true)
+    setMessage('')
+    try {
+      const blob = await apiBlob('/api/v1/public/purchased-dump/download', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      savePdf(blob, 'clogo-exam-dump.pdf')
+      setMessage('Your PDF download has started.')
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'Could not download your PDF.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <main className="public-main">
+    <h1>Your exam PDF</h1>
+    <button type="button" className="button primary" disabled={busy} onClick={() => void download()}>
+      <Download size={16}/> {busy ? 'Downloading…' : 'Download PDF'}
+    </button>
+    {message && <p role="status">{message}</p>}
+  </main>
+}
+
+function DumpCheckoutDialog({ status, paymentMethod, busy, online, error, notice, email, onEmailChange, onMethodChange, onClose, onPay, onCheck }: {
   status: Extract<DumpStatus, { available: true }>
   paymentMethod: PaymentMethod | undefined
   busy: boolean
   online: boolean
   error: string
   notice: string
+  email?: string
+  onEmailChange: (email: string) => void
   onMethodChange: (method: PaymentMethod) => void
   onClose: () => void
   onPay: () => void
@@ -55,13 +88,15 @@ function DumpCheckoutDialog({ status, paymentMethod, busy, online, error, notice
   }, [])
   const hasCheckout = !!status.pending_checkout_url
   const availableMethods = status.payment_methods ?? []
-  const canPay = !!paymentMethod && !!status.checkout_mode
+  const canPay = hasCheckout || (!!paymentMethod && !!status.checkout_mode)
   const price = formatPrice(status.pending_amount_minor ?? status.amount_minor, status.currency)
 
   return <dialog ref={dialog} className="mock-dump-checkout" aria-labelledby={titleId} aria-describedby={descriptionId}
     onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
     <header className="mock-dump-checkout-header">
-      <div><h2 id={titleId}>Buy exam dump</h2><p id={descriptionId}>Pay once and download again anytime.</p></div>
+      <div><h2 id={titleId}>Buy exam dump</h2><p id={descriptionId}>{email === undefined
+        ? 'Pay once and download again anytime.'
+        : 'Your PDF downloads after payment. We’ll also email you a download link.'}</p></div>
       <button type="button" className="mock-dump-close" aria-label="Close checkout" disabled={busy} onClick={onClose}><X size={19}/></button>
     </header>
     <div className="mock-dump-checkout-summary">
@@ -69,6 +104,12 @@ function DumpCheckoutDialog({ status, paymentMethod, busy, online, error, notice
       <div><strong>{status.filename}</strong><small>PDF download</small></div>
       <strong className="mock-dump-price">{price}</strong>
     </div>
+    <form onSubmit={event => { event.preventDefault(); if (canPay && online && !busy) onPay() }}>
+    {email !== undefined && !hasCheckout && status.checkout_mode && <label className="mock-dump-email">
+      Email for your PDF
+      <input type="email" autoComplete="email" name="email" maxLength={254} value={email} required disabled={busy}
+        onChange={event => onEmailChange(event.target.value)}/>
+    </label>}
     {status.checkout_mode === 'test' && <p>Razorpay test mode. No real money will be charged.</p>}
     {hasCheckout ? <p>Already paid? Check your payment status to unlock the PDF.</p> : availableMethods.length > 0
       ? <fieldset className="mock-dump-methods" disabled={busy}>
@@ -83,21 +124,23 @@ function DumpCheckoutDialog({ status, paymentMethod, busy, online, error, notice
     {notice && <p role="status">{notice}</p>}
     <footer className="mock-dump-checkout-actions">
       {hasCheckout && <button type="button" className="button subtle-button" disabled={busy || !online} onClick={onCheck}>Check payment</button>}
-      <button type="button" className="button primary" disabled={busy || !online || !canPay} onClick={onPay}>
+      <button type="submit" className="button primary" disabled={busy || !online || !canPay}>
         {busy ? 'Please wait…' : hasCheckout ? 'Resume checkout' : `Pay ${price}`}
       </button>
     </footer>
+    </form>
   </dialog>
 }
 
-export default function ExamDumpAction({ examId, online, premiumActive, returning, onReturnHandled }: {
+export default function ExamDumpAction({ examId, guest = false, online, premiumActive, returning, onReturnHandled }: {
   examId: string
+  guest?: boolean
   online: boolean
   premiumActive?: boolean
   returning: boolean
   onReturnHandled: () => void
 }) {
-  const path = `/api/v1/exams/${encodeURIComponent(examId)}/dump`
+  const path = `/api/v1${guest ? '/public' : ''}/exams/${encodeURIComponent(examId)}/dump`
   const [status, setStatus] = useState<DumpStatus | null>(null)
   const [showPurchase, setShowPurchase] = useState(false)
   const [working, setWorking] = useState(false)
@@ -105,10 +148,11 @@ export default function ExamDumpAction({ examId, online, premiumActive, returnin
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi')
+  const [email, setEmail] = useState('')
   const availableMethods = status?.available ? status.payment_methods ?? [] : []
   const selectedMethod = availableMethods.includes(paymentMethod) ? paymentMethod : availableMethods[0]
   const resumed = useRef(false)
-  const checkedReturn = useRef(false)
+  const lastConfirmationCheck = useRef(0)
 
   useEffect(() => {
     if (!online) return
@@ -126,8 +170,9 @@ export default function ExamDumpAction({ examId, online, premiumActive, returnin
           if (isMissingDump(reason)) return { available: false } as const
           throw reason
         })
-        if (awaitingReturn && !checkedReturn.current && next.available && next.amount_minor > 0 && !controller.signal.aborted) {
-          checkedReturn.current = true
+        if (awaitingReturn && Date.now() - lastConfirmationCheck.current >= 10_000 &&
+          next.available && next.amount_minor > 0 && !controller.signal.aborted) {
+          lastConfirmationCheck.current = Date.now()
           setStatus(next)
           next = await apiRequest<DumpStatus>(`${path}/confirm`, { method: 'POST', signal: controller.signal })
         }
@@ -227,14 +272,19 @@ export default function ExamDumpAction({ examId, online, premiumActive, returnin
   }
 
   const startCheckout = async () => {
-    if (!status?.available || !status.amount_minor || !selectedMethod) return
+    if (!status?.available || !status.amount_minor) return
+    if (guest && status.pending_checkout_url) {
+      window.location.assign(status.pending_checkout_url)
+      return
+    }
+    if (!selectedMethod) return
     setWorking(true)
     setError('')
     setNotice('')
     try {
       const result = await apiRequest<{ checkout_url: string } | { access_granted: true }>(`${path}/checkout`, {
         method: 'POST',
-        body: JSON.stringify({ payment_method: selectedMethod, amount_minor: status.amount_minor }),
+        body: JSON.stringify({ payment_method: selectedMethod, amount_minor: status.amount_minor, ...(guest ? { email: email.trim() } : {}) }),
       })
       if ('access_granted' in result) {
         setShowPurchase(false)
@@ -267,12 +317,13 @@ export default function ExamDumpAction({ examId, online, premiumActive, returnin
       disabled={working || settling || !online || status?.available !== true}
       aria-haspopup={status?.available && status.amount_minor > 0 ? 'dialog' : undefined}>
       {status?.available === false ? 'Dumps not available' : status?.available
-        ? <><Download size={16}/> {status.amount_minor === 0 ? 'Download dump' : 'Dumps'}</>
+        ? <><Download size={16}/> Exam Dumps</>
         : 'Checking dumps…'}
     </button>
     {settling && online && <p role="status">Confirming payment…</p>}
     {purchaseDialogOpen && status?.available && <DumpCheckoutDialog
       status={status} paymentMethod={selectedMethod} busy={working} online={online} error={error} notice={notice}
+      email={guest ? email : undefined} onEmailChange={setEmail}
       onMethodChange={setPaymentMethod} onClose={() => setShowPurchase(false)}
       onPay={() => void startCheckout()} onCheck={() => void checkPayment()}
     />}

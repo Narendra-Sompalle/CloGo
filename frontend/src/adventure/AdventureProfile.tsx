@@ -128,7 +128,7 @@ export default function AdventureProfile({
         >
           <span className="adv-certificate-preview" aria-hidden="true">
             <span className="adv-certificate-mini-brand">
-              Cloud Learning
+              CloGo
             </span>
             <span className="adv-certificate-mini-title">
               CERTIFICATE OF ACHIEVEMENT

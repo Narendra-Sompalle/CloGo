@@ -140,7 +140,7 @@ def test_repeating_gifts_are_not_created_by_purchases_and_issue_once(db_factory,
         assert 'SECRET-GIFT' not in json.dumps(public, default=str)
 
 
-def test_leaderboard_ignores_purchases_honours_ties_and_course_access(db_factory, bank):
+def test_course_leaderboard_excludes_zero_earnings_and_preserves_challenge_access(db_factory, bank):
     actors, bank_id = bank
     with db_factory() as db:
         first, second, row = draft(db, actors, bank_id)
@@ -148,9 +148,15 @@ def test_leaderboard_ignores_purchases_honours_ties_and_course_access(db_factory
         service.submit(db, second, row.id, payload(row, False))
         coins.entry(db, coins.ensure_wallet(db, second.id), 'purchase', 'rich-buyer', balance=20000); db.commit()
         board = coins.leaderboard(db, first, COURSE, 25, 0)
-        assert board['my_rank'] == 1 and board['items'][0]['earned'] == 50
+        assert board['my_rank'] == 1 and board['items'][0]['earned'] == row.question_count * coins.PER_QUESTION
+        assert [row['display_name'] for row in board['items']] == [first.display_name]
+        assert coins.leaderboard(db, second, COURSE, 25, 0)['my_rank'] is None
+        coins.entry(db, coins.ensure_wallet(db, second.id), 'section_completed', 'sam-course-xp',
+                    balance=10, earned=10, course_id=COURSE)
+        db.commit()
+        board = coins.leaderboard(db, first, COURSE, 25, 0)
         sam = next(r for r in board['items'] if r['display_name'] == 'Sam')
-        assert sam['rank'] == 2 and sam['earned'] == 0 and sam['level'] == 'Bronze'
+        assert sam['rank'] == 2 and sam['earned'] == 10 and sam['level'] == 'Starter'
         assert sam['recipient_token']
         serialized = json.dumps(board)
         assert not any(str(key) in serialized for key in actors)

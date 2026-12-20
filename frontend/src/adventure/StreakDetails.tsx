@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Flame, RefreshCw } from 'lucide-react'
+import { ArrowRight, Check, Flame } from 'lucide-react'
 import type { WeeklyStreak } from '../api'
 import { AdventureDialog, Progress, SpringButton } from './ui'
 
@@ -9,7 +9,6 @@ export default function StreakDetails({
   online,
   refreshing,
   canLearn,
-  onRefresh,
   onLearn,
   onClose,
 }: {
@@ -19,7 +18,6 @@ export default function StreakDetails({
   online: boolean
   refreshing: boolean
   canLearn: boolean
-  onRefresh: () => void
   onLearn: () => void
   onClose: () => void
 }) {
@@ -51,14 +49,6 @@ export default function StreakDetails({
       </p>
       <div className="cp-streak-week-heading">
         <h3>This week</h3>
-        <SpringButton
-          className="adv-secondary cp-streak-refresh"
-          aria-label="Refresh study streak"
-          disabled={!online || refreshing}
-          onClick={onRefresh}
-        >
-          <RefreshCw size={16} className={refreshing ? 'is-refreshing' : ''} />
-        </SpringButton>
       </div>
       {week && (
         <>
@@ -114,9 +104,9 @@ export default function StreakDetails({
           : refreshing
             ? 'Refreshing your study activity…'
             : error
-              ? 'Your study activity could not refresh. Try again.'
+              ? 'Your study activity could not be loaded.'
               : !week
-                ? 'Your study activity is not available yet. Try refreshing.'
+                ? 'Your study activity is not available yet.'
                 : ''}
       </p>
       <SpringButton

@@ -10,7 +10,7 @@ module.exports = async ({ command, evaluate, waitFor, navigate, fill, click, cli
   }
   const visible = selector => `Boolean([...document.querySelectorAll(${JSON.stringify(selector)})].find(node=>node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden'))`
   await navigate('/practice-tests', '[Synthetic demo] Test exam')
-  check('catalog uses a focused header without duplicated brand or bottom tabs', !(await evaluate(visible('[aria-label="Cloud Learning home"], [role="tab"][aria-label="Practice"]'))))
+  check('catalog uses a focused header without duplicated brand or bottom tabs', !(await evaluate(visible('[aria-label="CloGo home"], [role="tab"][aria-label="Practice"]'))))
   check('exam search starts collapsed', !(await evaluate(visible('input[aria-label="Search practice exams"]'))))
   for (const [width,height] of [[320,667],[390,844],[1440,900]]) {
     await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true})
@@ -59,13 +59,13 @@ module.exports = async ({ command, evaluate, waitFor, navigate, fill, click, cli
   await click('Next result'); await waitFor('second result',"document.body.innerText.includes('2 of 20')")
   await click('Previous result'); await waitFor('first result',"document.body.innerText.includes('1 of 20')")
   check('fixed result controls navigate saved answers',true)
-  await click('Back to practice tests'); await waitFor('back to catalog',"document.body.innerText.includes('[Synthetic demo] Test exam') && !document.body.innerText.includes('20 / 20')")
+  await click('Back to practice exams'); await waitFor('back to catalog',"document.body.innerText.includes('[Synthetic demo] Test exam') && !document.body.innerText.includes('20 / 20')")
   await click('[Synthetic demo] Test exam'); await waitFor('setup again',"document.body.innerText.includes('Choose a test')")
   await click('History','tab'); await waitFor('saved result in history',"document.body.innerText.includes('20/20 · 100%')")
   await shot('history')
   await click('Review attempt, 20 of 20, 100%'); await waitFor('review opened',"document.body.innerText.includes('Test results') && document.body.innerText.includes('20 / 20')")
   check('History reopens the canonical backend result without starting another test',true)
-  await click('Back to practice tests'); await waitFor('catalog again',"document.body.innerText.includes('[Synthetic demo] Test exam') && !document.body.innerText.includes('20 / 20')")
+  await click('Back to practice exams'); await waitFor('catalog again',"document.body.innerText.includes('[Synthetic demo] Test exam') && !document.body.innerText.includes('20 / 20')")
   if ((await api('/api/v1/__mobile_integration__')).data.practice_ui_fixture) await require('./practice-controls.cjs')({ command,evaluate,waitFor,navigate,click,api,check,delay,shot })
   await click('Back to Practice'); await waitFor('Practice hub',"location.pathname==='/practice' && document.body.innerText.includes('Build confidence')")
   check('back returns to the Practice menu with bottom tabs restored',await evaluate(visible('[role="tab"][aria-label="Practice"]')))

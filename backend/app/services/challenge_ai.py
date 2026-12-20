@@ -73,7 +73,7 @@ async def generate_explanation(db, actor, context, *, kind, attempt_id, question
     from google import genai
     from google.genai import types
     instructions = (
-        'You are Cloudpath’s certification practice tutor. Explain the entire question in simple English, '
+        'You are CloGo’s certification practice tutor. Explain the entire question in simple English, '
         'covering every statement and answer area in order. Explain why the supplied correct answers are right, '
         'why the learner’s choices differ, and other options where relevant. If a supplied key appears inconsistent, '
         'say so rather than inventing support. Use short Markdown headings, paragraphs and lists. Never output raw HTML. '
@@ -96,7 +96,7 @@ async def generate_explanation(db, actor, context, *, kind, attempt_id, question
             await _close(client.aio)
         if isinstance(error, (HTTPException, asyncio.CancelledError)) or not isinstance(error, Exception):
             raise
-        raise HTTPException(503, 'Cloudpath could not start the explanation. Try again.') from error
+        raise HTTPException(503, 'CloGo could not start the explanation. Try again.') from error
 
     async def events():
         parts = []
@@ -135,7 +135,7 @@ async def generate_explanation(db, actor, context, *, kind, attempt_id, question
             _finish_cache(db, key, request_id)
             settle_usage(db, event, 0, 0, settings.gemini_model_id, False)
             settled = True
-            yield _sse('error', {'message': 'Cloudpath could not complete the explanation. Your reserved tokens were returned. Try again.'})
+            yield _sse('error', {'message': 'CloGo could not complete the explanation. Your reserved tokens were returned. Try again.'})
         finally:
             if not settled:
                 db.rollback()

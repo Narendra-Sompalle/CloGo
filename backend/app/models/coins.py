@@ -1,7 +1,7 @@
 """Challenge coins are separate from AI tokens and earned ranking points."""
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, select, update
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database.base import Base
@@ -34,7 +34,15 @@ class CoinTransaction(Base):
     course_id: Mapped[str | None] = mapped_column(ForeignKey('certification_paths.id', ondelete='SET NULL'))
     idempotency_key: Mapped[str] = mapped_column(String(180), nullable=False, unique=True)
     created_at = created()
-    __table_args__ = (CheckConstraint('earned_delta >= 0'), Index('ix_coin_transactions_learner_date', 'learner_id', 'created_at'))
+    __table_args__ = (
+        CheckConstraint('earned_delta >= 0'),
+        Index('ix_coin_transactions_learner_date', 'learner_id', 'created_at'),
+        Index('ix_coin_transactions_daily_earnings', 'created_at', 'learner_id',
+              postgresql_include=['earned_delta'], postgresql_where=text('currency_version = 2 AND earned_delta > 0')),
+        Index('ix_coin_transactions_course_earnings', 'course_id', 'created_at', 'learner_id',
+              postgresql_include=['earned_delta'],
+              postgresql_where=text('currency_version = 2 AND earned_delta > 0 AND course_id IS NOT NULL')),
+    )
 
 
 class ChallengeCoinStake(Base):

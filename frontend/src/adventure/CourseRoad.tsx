@@ -34,7 +34,7 @@ export default function CourseRoad({ course, progress, hasCertificate, onBack, o
     }} onStop={(_, index) => {
       const concept = concepts[index]
       if (concept && stops[index].unlocked) onConcept(concept)
-    }} intro={<>
+  }} intro={<>
       <button className="back-link" type="button" onClick={onBack}><ArrowLeft size={15}/> All learning tracks</button>
       <header className="adv-page-intro is-compact"><div className="adv-intro-copy"><h1>{course.name}</h1></div></header>
       {completion}

@@ -64,7 +64,7 @@ function StreakControl({ inverse }: { inverse: boolean }) {
             </> : learner?.loading ? <View style={s.state}><ActivityIndicator accessibilityLabel="Loading study streak" color={p.primary}/><Text style={s.copy}>Loading your activity…</Text></View> : <View style={s.state}><Icon name="flame" size={32} color="#D36B35"/><Text style={s.weekTitle}>Study activity is unavailable</Text><Text style={s.copy}>Refresh to get your streak from your account.</Text></View>}
             {error ? <Text accessibilityRole="alert" style={s.notice}>{week ? 'Could not refresh. Showing your last saved activity.' : 'Could not load your study activity. Please try again.'}</Text> : null}
             {learner?.loading && week ? <View style={s.refreshing}><ActivityIndicator size="small" color={p.primary}/><Text style={s.copy}>Refreshing activity…</Text></View> : null}
-            <Text style={s.footnote}>Your activity stays synced with your Cloud Learning account.</Text>
+            <Text style={s.footnote}>Your activity stays synced with your CloGo account.</Text>
           </ScrollView>
           <Pressable accessibilityRole="button" accessibilityLabel="Refresh study streak" disabled={Boolean(learner?.loading)} onPress={() => void refresh?.()} style={[s.refresh, learner?.loading && { opacity: .5 }]}><Icon name="refresh" size={16} color={p.primaryDark}/><Text style={s.link}>Refresh activity</Text></Pressable>
         </Reveal>

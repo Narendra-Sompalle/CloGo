@@ -8,7 +8,7 @@ import { PracticeArtwork } from '@/components/PracticeArtwork'
 import { palette as p } from '@/theme/palette'
 
 const activities = [
-  { id: 'tests', title: 'Practice Tests', tag: 'YOUR OWN PACE', description: 'Prepare for your exam. Review your answers and learn from explanations.', action: 'Explore tests', route: '/practice-tests' },
+  { id: 'tests', title: 'Practice Exams', tag: 'YOUR OWN PACE', description: 'Prepare for your exam. Review your answers and learn from explanations.', action: 'Explore exams', route: '/practice-tests' },
   { id: 'challenges', title: 'Challenges', tag: 'A LITTLE FRIENDLY COMPETITION', description: 'Find a learner, pick a shared course, and put your knowledge to the test.', action: 'Find an opponent', route: '/challenges' },
 ] as const
 

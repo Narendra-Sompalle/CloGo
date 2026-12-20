@@ -11,9 +11,10 @@ export async function probeApiConnection(timeoutMs = 4000): Promise<boolean> {
   finally { clearTimeout(timeout) }
 }
 
-export function useApiConnection() {
+export function useApiConnection(enabled: boolean) {
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine)
   useEffect(() => {
+    if (!enabled) return
     let live = true, checking = false, version = 0
     const check = async () => {
       if (checking) return
@@ -26,7 +27,7 @@ export function useApiConnection() {
     const connected = () => { version += 1; if (live) setOnline(true) }
     const visibility = () => { if (document.visibilityState === 'visible') void check() }
     void check()
-    const timer = window.setInterval(() => { void check() }, 15000)
+    const timer = window.setInterval(visibility, 15000)
     window.addEventListener('online', check); window.addEventListener('offline', check)
     window.addEventListener('focus', check); window.addEventListener('cloudpath:api-connected', connected)
     document.addEventListener('visibilitychange', visibility)
@@ -36,6 +37,6 @@ export function useApiConnection() {
       window.removeEventListener('focus', check); window.removeEventListener('cloudpath:api-connected', connected)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [])
+  }, [enabled])
   return online
 }

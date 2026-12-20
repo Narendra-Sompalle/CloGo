@@ -138,9 +138,10 @@ export default function RoadCharacter({
     const surface = canvas.current,
       ctx = surface?.getContext('2d'),
       parent = stage.current,
+      viewport = parent?.closest<HTMLElement>('#adventure-main'),
       vector = svg.current,
       path = road.current
-    if (!surface || !ctx || !parent || !vector || !path) return
+    if (!surface || !ctx || !parent || !viewport || !vector || !path) return
     const length = path.getTotalLength()
     let frame = 0,
       last = performance.now()
@@ -198,23 +199,26 @@ export default function RoadCharacter({
       const screen = local.matrixTransform(matrix),
         future = next.matrixTransform(matrix)
       const roadY = screen.y - rect.top
+      const viewportTop = viewport.getBoundingClientRect().top + viewport.clientTop
+      const viewportHeight = viewport.clientHeight
       if (tour && !reduced) {
+        const scrollTop = viewport.scrollTop
         const desired = tourCameraTop(
-          window.scrollY + rect.top,
+          scrollTop + rect.top - viewportTop,
           roadY,
-          document.querySelector('.adv-header')?.getBoundingClientRect().bottom ?? 0,
-          window.innerHeight,
-          document.documentElement.scrollHeight,
+          0,
+          viewportHeight,
+          viewport.scrollHeight,
         )
-        current.cameraOffset ??= window.scrollY - desired
+        current.cameraOffset ??= scrollTop - desired
         const progress = Math.min(1, (now - tour.startedAt) / 800)
         const ease = progress * progress * (3 - 2 * progress)
-        window.scrollTo({ top: desired + current.cameraOffset * (1 - ease), behavior: 'instant' })
+        viewport.scrollTo({ top: desired + current.cameraOffset * (1 - ease), behavior: 'instant' })
       }
       const visible = visibleRoadWindow(
-        parent.getBoundingClientRect().top,
+        parent.getBoundingClientRect().top - viewportTop,
         parent.clientHeight,
-        window.innerHeight,
+        viewportHeight,
       )
       const width = parent.clientWidth,
         height = visible.height,
@@ -280,15 +284,16 @@ export default function RoadCharacter({
     }
     const observer = reduced ? new ResizeObserver(redraw) : null
     observer?.observe(parent)
+    observer?.observe(viewport)
     if (reduced) {
-      window.addEventListener('scroll', redraw, { passive: true })
+      viewport.addEventListener('scroll', redraw, { passive: true })
       window.addEventListener('resize', redraw)
     }
     return () => {
       cancelAnimationFrame(frame)
       observer?.disconnect()
       if (reduced) {
-        window.removeEventListener('scroll', redraw)
+        viewport.removeEventListener('scroll', redraw)
         window.removeEventListener('resize', redraw)
       }
     }

@@ -83,11 +83,12 @@ export async function clearOfflineLessons(learnerId: string) {
   const rows = await listOfflineLessons(learnerId)
   await Promise.all(rows.map(row => removeOfflineLesson(learnerId, row.topicId)))
 }
-export async function refreshOfflineLessons(learnerId: string, catalog: Certification[]) {
+export async function refreshOfflineLessons(learnerId: string, catalog: Certification[], loadTopic?: (pathId: string, topicId: string) => Promise<Topic>) {
   const saved = await listOfflineLessons(learnerId)
   for (const lesson of saved) {
     const path = catalog.find(item => item.id === lesson.pathId)
-    const topic = path?.topics.find(item => item.id === lesson.topicId)
+    const listed = path?.topics.find(item => item.id === lesson.topicId)
+    const topic = path && listed && loadTopic ? await loadTopic(path.id, listed.id).catch(() => null) : listed
     if (!path || !topic) { await transact('readwrite', store => store.put({ ...lesson, stale: true })); continue }
     if (!topic.contentHtml?.trim() && (lesson.publishedText || lesson.publishedHtml)) {
       // A catalog summary or partial refresh must never erase the downloaded lesson.

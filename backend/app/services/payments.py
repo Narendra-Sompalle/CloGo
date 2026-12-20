@@ -76,7 +76,7 @@ def _payment_link_payload(purchase: HostedPaymentOrder, learner_email: str, pack
         "currency": purchase.currency,
         "accept_partial": False,
         "reference_id": str(purchase.id),
-        "description": f"Cloudpath {product_name}: {package_name}"[:2048],
+        "description": f"CloGo {product_name}: {package_name}"[:2048],
         "customer": {"email": learner_email},
         "notify": {"sms": False, "email": False},
         "reminder_enable": False,

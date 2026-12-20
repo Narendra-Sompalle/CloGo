@@ -1,6 +1,6 @@
 # Mobile Challenges — 2026-11-26
 
-The mobile challenge screens use the unchanged backend and its existing permissions, tokens, grading, timers and XP settlement. The supplied Sololearn screenshots guide the staged mobile interaction and compact opponent-list spacing; Cloud Learning branding and backend rules remain in use.
+The mobile challenge screens use the unchanged backend and its existing permissions, tokens, grading, timers and XP settlement. The supplied Sololearn screenshots guide the staged mobile interaction and compact opponent-list spacing; CloGo branding and backend rules remain in use.
 
 ## Navigation and behavior
 

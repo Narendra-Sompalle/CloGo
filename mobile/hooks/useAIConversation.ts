@@ -33,7 +33,7 @@ export function useAIConversation(context: AIContext, active: boolean) {
   useEffect(() => { if (active) void reload(); else stop() }, [active, reload, stop])
   const send = useCallback(async (raw: string) => {
     const question = raw.trim()
-    if (!user || !usage || aiAvailability(usage) || request.current || !question || !visible.current || !appActive.current || !focused.current) return
+    if (!user || !usage || aiAvailability(usage, context) || request.current || !question || !visible.current || !appActive.current || !focused.current) return
     const controller = new AbortController(); request.current = controller
     const previous = messages.filter(item => item.complete).map(({ role, content }) => ({ role, content }))
     setBusy(true); setError(''); setDraft('')
@@ -60,5 +60,5 @@ export function useAIConversation(context: AIContext, active: boolean) {
       }
     }
   }, [user?.id, usage, messages, conversation, context, reload])
-  return { usage, messages, draft, setDraft, loading, busy, error, send, stop, reload, blocked: usage ? aiAvailability(usage) : '' }
+  return { usage, messages, draft, setDraft, loading, busy, error, send, stop, reload, blocked: usage ? aiAvailability(usage, context) : '' }
 }

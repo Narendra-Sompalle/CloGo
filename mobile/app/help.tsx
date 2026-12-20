@@ -73,7 +73,7 @@ function HelpScreen() {
             <Text style={styles.body}>Support requests are saved to your account. Do not include passwords or payment card details.</Text>
             <Text style={styles.fieldLabel}>Category</Text><View style={styles.categories}>{categories.map(item => <Pressable key={item} onPress={() => setCategory(item)} style={[styles.category, category === item && styles.categorySelected]}><Text style={[styles.categoryText, category === item && styles.categorySelectedText]}>{item}</Text></Pressable>)}</View>
             {category === 'privacy' ? <Text style={styles.note}>Describe your privacy question or request. Do not include account passwords.</Text> : null}
-            {category === 'copyright' ? <Text style={styles.note}>Identify the work and Cloudpath material, explain your authority to report it, and include a good-faith statement.</Text> : null}
+            {category === 'copyright' ? <Text style={styles.note}>Identify the work and CloGo material, explain your authority to report it, and include a good-faith statement.</Text> : null}
             <TextInput accessibilityLabel="Support subject" placeholder="Subject" value={subject} onChangeText={setSubject} style={styles.input} maxLength={200} />
             <TextInput accessibilityLabel="Support message" placeholder="Describe the issue or request" value={message} onChangeText={setMessage} style={[styles.input, styles.multiline]} multiline textAlignVertical="top" maxLength={10000} />
             <Text style={styles.note}>{message.length} / 10,000 characters</Text>

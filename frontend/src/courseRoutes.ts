@@ -14,11 +14,30 @@ export type LearningPage = {
 }
 
 const root = '/learn/courses'
+export const PUBLIC_COURSES_PATH = '/courses'
 const slug = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 const segment = encodeURIComponent
 
 export function isLearningRoute(path: string) {
   return path.startsWith(`${root}/`)
+}
+
+export function publicCourseUrl(courseId: string) {
+  return `${PUBLIC_COURSES_PATH}/preview/${segment(courseId)}`
+}
+
+export function publicCourseId(path: string) {
+  const match = path.match(/^\/(?:courses|learn)\/preview\/([^/]+)\/?$/)
+  if (!match) return
+  try { return decodeURIComponent(match[1]) } catch { return }
+}
+
+export function canonicalPublicCoursePath(path: string) {
+  if (path === '/learn' || path === '/learn/' || path === `${PUBLIC_COURSES_PATH}/`) {
+    return PUBLIC_COURSES_PATH
+  }
+  const courseId = publicCourseId(path)
+  return courseId === undefined ? path : publicCourseUrl(courseId)
 }
 
 export function learningPageIsUnlocked({ course, concept, section, topic }: LearningPage, progress: LearnerProgress) {

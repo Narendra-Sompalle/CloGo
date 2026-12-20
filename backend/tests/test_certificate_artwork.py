@@ -25,9 +25,10 @@ def test_preview_image_and_pdf_use_the_same_selected_certificate_template(db_fac
         pdf = PdfReader(BytesIO(pdf_response.body))
         page = pdf.pages[0]
         assert float(page.mediabox.width) / float(page.mediabox.height) == pytest.approx(1200 / 860)
-        for text in ['Certificate of Achievement', 'Taylor Learner', 'Cloud Foundations', certificate.certificate_number]:
+        for text in ['CloGo', 'Certificate of Achievement', 'Taylor Learner', 'Cloud Foundations', certificate.certificate_number]:
             assert text in page.extract_text()
         assert pdf.metadata.subject == certificate.certificate_number
+        assert pdf.metadata.author == 'CloGo'
         assert pdf_response.headers['content-disposition'].endswith('.pdf"')
         assert pdf_response.headers['cache-control'] == 'no-store'
         # Older certificates keep their identity but download the current branded layout.
@@ -67,7 +68,7 @@ def test_image_ownership_name_privacy_and_revocation(db_factory, tmp_path, monke
             fields={'course_title': True, 'learner_display_name': False}), share_request(), db)
         token = share['url'].rsplit('/', 1)[1]
         svg = certificate_svg(_share_artwork_values(token, db))
-        assert 'Taylor Learner' not in svg and 'A Cloudpath learner' in svg
+        assert 'Taylor Learner' not in svg and 'A CloGo learner' in svg
         assert certificate.certificate_number not in svg
         saved = db.get(m.LearnerCertificate, certificate.id); saved.status = 'revoked'; db.commit()
         with pytest.raises(HTTPException) as revoked: certificate_image(fixture[0], certificate.id, True, db)

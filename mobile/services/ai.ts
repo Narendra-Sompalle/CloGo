@@ -1,18 +1,28 @@
 import { Platform } from 'react-native'
 import { apiConnection, apiRequest, ApiError, notifyAuthExpiry } from './api'
 import { readAIEvents, type AIEvent } from '@/domain/sse'
-export type AIUsage = { ai_enabled: boolean; block_reason: string | null; total_tokens_remaining: number; included_token_limit: number; included_tokens_used: number; period_end: string }
-export type AIContext = { kind: 'lesson'; pathId: string; topicId: string; purpose?: 'lesson' | 'exam_review' } | { kind: 'challenge'; challengeId: string; questionId: string }
+export type AIUsage = { ai_enabled: boolean; block_reason: string | null; total_tokens_remaining: number; included_token_limit: number; included_tokens_used: number; period_end: string; premium_active?: boolean; review_ai_enabled?: boolean; review_tokens_remaining?: number }
+export type AIContext =
+  | { kind: 'lesson'; pathId: string; topicId: string; purpose?: 'lesson' }
+  | { kind: 'challenge'; challengeId: string; questionId: string }
+  | { kind: 'assessment'; assessmentKind: 'quiz' | 'practice'; attemptId: string; questionId: string }
 export type AIHistory = { role: 'user' | 'assistant'; content: string }
 export const getAIUsage = (learnerId: string) => apiRequest<AIUsage>(`/api/v1/learners/${encodeURIComponent(learnerId)}/ai-usage`)
-export function aiAvailability(usage: AIUsage) {
+export function aiAvailability(usage: AIUsage, context?: AIContext) {
+  if (context?.kind === 'assessment') {
+    if (!usage.premium_active) return 'AI explanations for saved answers are included with Premium.'
+    if (usage.review_ai_enabled && (usage.review_tokens_remaining ?? 0) > 0) return ''
+    return usage.review_tokens_remaining === 0 ? 'Your daily AI review allowance is used up.' : 'AI help is currently unavailable. Your published explanation is still available.'
+  }
   if (usage.ai_enabled && usage.total_tokens_remaining > 0) return ''
   return usage.block_reason === 'AI_TOKEN_LIMIT_REACHED' || usage.total_tokens_remaining <= 0
     ? 'Your daily AI allowance is used up. You can continue learning and try AI again after it resets.'
     : 'AI help is currently unavailable. Your lessons and published explanations are still available.'
 }
 export async function requestAI(context: AIContext, message: string, history: AIHistory[], conversationId: string | undefined, receive: (event: AIEvent) => void, signal: AbortSignal) {
-  const path = context.kind === 'challenge' ? `/api/v1/quiz-challenges/${encodeURIComponent(context.challengeId)}/questions/${encodeURIComponent(context.questionId)}/explain` : '/api/v1/ai/tutor'
+  const path = context.kind === 'assessment'
+    ? `/api/v1/assessment-history/${context.assessmentKind}/${encodeURIComponent(context.attemptId)}/questions/${encodeURIComponent(context.questionId)}/explain`
+    : context.kind === 'challenge' ? `/api/v1/quiz-challenges/${encodeURIComponent(context.challengeId)}/questions/${encodeURIComponent(context.questionId)}/explain` : '/api/v1/ai/tutor'
   const body = context.kind === 'lesson' ? JSON.stringify({ path_id: context.pathId, topic_id: context.topicId, message, history: history.slice(-20).map(item => ({ ...item, content: item.content.slice(0, 3000) })), ...(conversationId ? { conversation_id: conversationId } : {}), purpose: context.purpose ?? 'lesson' }) : undefined
   const controller = new AbortController()
   const abort = () => controller.abort()

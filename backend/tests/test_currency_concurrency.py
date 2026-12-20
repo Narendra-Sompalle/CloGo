@@ -12,9 +12,13 @@ from sqlalchemy.orm import sessionmaker
 
 from app import models as m
 from app.database.base import Base
-from app.services.currency_exchange import exchange
 from app.services.xp import starter_reward
 from test_quiz_challenges import seed_bank
+
+exchange = pytest.importorskip(
+    'app.services.currency_exchange',
+    reason='The current wallet supports XP only. Coin exchanges are unavailable.',
+).exchange
 
 
 @pytest.mark.skipif(not os.getenv('CLOUDPATH_TEST_DATABASE_URL'), reason='requires PostgreSQL row locking')

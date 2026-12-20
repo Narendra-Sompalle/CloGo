@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Code2, MessageCircle, Plus, RefreshCw, Search, ThumbsUp, Trophy, X } from 'lucide-react'
+import { useEffect, useMemo, useState, type ComponentType, type MouseEvent, type RefObject } from 'react'
+import { ArrowLeft, ArrowRight, BookOpen, Code2, MessageCircle, Plus, Search, ThumbsUp, Trophy, X } from 'lucide-react'
 import { apiRequest, profileAvatarUrl } from './api'
 import CourseImage from './CourseImage'
 import './public-landing.css'
@@ -12,11 +12,16 @@ import './public-discussions.css'
 import './public-hero-centered.css'
 import './public-home.css'
 import LoginScreen from './LoginScreen'
-import CloudLearningMark from './CloudLearningMark'
+import AppLoadingScreen from './AppLoadingScreen'
+import CloGoMark from './CloGoMark'
 import LandingRobot from './LandingRobot'
+import PublicCoursePreview from './PublicCoursePreview'
+import PracticeTestSection from './PracticeTest'
+import { publicDestinations } from './adventure/navigation'
+import { PUBLIC_COURSES_PATH, publicCourseUrl } from './courseRoutes'
 import type { AccountUser } from './api'
 
-type Section = 'home' | 'learn' | 'leaderboard' | 'discuss' | 'certifications'
+type Section = 'home' | 'session' | 'preview' | (typeof publicDestinations)[number]['publicSection']
 type PublicRanking = { date: string; timezone: string; items: { rank: number; display_name: string; earned: number; avatar_url?: string | null }[] }
 type PublicAnswer = { body: string; author_name: string; avatar_url?: string | null; votes: number; created_at: string }
 type PublicQuestion = { id: string; title: string; body: string; author_name: string; avatar_url?: string | null; answer_count: number; votes: number; tags: string[]; course_name: string | null; answers: PublicAnswer[]; created_at: string }
@@ -48,16 +53,18 @@ function PublicAvatar({ name, imageUrl, className = '' }: { name: string; imageU
   return <span className={`public-discuss-avatar ${className}`}>{name.trim().slice(0, 1).toUpperCase() || '?'}{source && <img src={source} alt="" loading="lazy" decoding="async" onError={event => { event.currentTarget.hidden = true }}/>}</span>
 }
 
-export default function PublicLanding({ section, questionId = '', onNavigate, onOpenLearn, onCoursePath, onContinue, onCloseAuth, initialAuth = null, CertificationPathsView }: { section: Section; questionId?: string; onNavigate: (id?: string) => void; onOpenLearn: () => void; onCoursePath: (courseId: string) => void; onContinue: (account: AccountUser) => void; onCloseAuth: () => void; initialAuth?: 'signin' | 'signup' | null; CertificationPathsView: ComponentType<PublicCertificationViewProps> }) {
-  const [catalog, setCatalog] = useState<PublicCourse[]>([])
-  const [ranking, setRanking] = useState<PublicRanking['items']>([])
-  const [questions, setQuestions] = useState<PublicQuestions['items']>([])
+export default function PublicLanding({ section, questionId = '', previewCourseId, scrollRegion, onNavigate, onPageNavigate, onCoursePath, onContinue, onCloseAuth, initialAuth = null, authPending = false, CertificationPathsView, online, examFocused, onExamFocus }: { section: Section; questionId?: string; previewCourseId?: string; scrollRegion: RefObject<HTMLElement>; onNavigate: (id?: string) => void; onPageNavigate: (path: string) => void; onCoursePath: (courseId: string, topicId?: string) => void; onContinue: (account: AccountUser) => void; onCloseAuth: () => void; initialAuth?: 'signin' | 'signup' | null; authPending?: boolean; CertificationPathsView: ComponentType<PublicCertificationViewProps>; online: boolean; examFocused: boolean; onExamFocus: (focused: boolean) => void }) {
+  const [catalog, setCatalog] = useState<PublicCourse[] | null>(null)
+  const [catalogAttempt, setCatalogAttempt] = useState(0)
+  const [ranking, setRanking] = useState<PublicRanking['items'] | null>(null)
+  const [questions, setQuestions] = useState<PublicQuestions['items'] | null>(null)
   const [query, setQuery] = useState('')
   const [discussionSearch, setDiscussionSearch] = useState('')
   const [discussionCourse, setDiscussionCourse] = useState('')
   const [discussionSort, setDiscussionSort] = useState<'trending' | 'newest' | 'answered' | 'unanswered' | 'votes'>('trending')
   const [discussionTag, setDiscussionTag] = useState('')
   const [discussionRefresh, setDiscussionRefresh] = useState(0)
+  const [feedError, setFeedError] = useState('')
   const [publicQuestion, setPublicQuestion] = useState<PublicQuestion | null>(null)
   const [detailAnswers, setDetailAnswers] = useState<PublicAnswer[]>([])
   const [detailNextOffset, setDetailNextOffset] = useState<number | null>(null)
@@ -69,6 +76,11 @@ export default function PublicLanding({ section, questionId = '', onNavigate, on
   const dismissAuth = () => { setAuthMode(null); onCloseAuth() }
   const openSignIn = () => setAuthMode('signin')
   const openRegister = () => setAuthMode('signup')
+  const followPageLink = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    onPageNavigate(event.currentTarget.pathname)
+  }
   useEffect(() => { if (initialAuth) setAuthMode(initialAuth) }, [initialAuth])
   useEffect(() => {
     if (!authMode) return
@@ -78,13 +90,27 @@ export default function PublicLanding({ section, questionId = '', onNavigate, on
     window.addEventListener('keydown', closeOnEscape)
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener('keydown', closeOnEscape) }
   }, [authMode])
-  useEffect(() => { let live = true; void apiRequest<{ items: PublicCourse[] }>('/api/v1/public/catalog').then(data => { if (live) setCatalog(data.items) }).catch(() => { if (live) setError('Courses are temporarily unavailable.') }); return () => { live = false } }, [])
+  const needsCatalog = section === 'learn' || section === 'certifications'
+  useEffect(() => {
+    if (!needsCatalog || catalog !== null) return
+    const controller = new AbortController()
+    setError('')
+    void apiRequest<{ items: PublicCourse[] }>('/api/v1/public/catalog', { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) setCatalog(data.items)
+    }).catch(() => {
+      if (!controller.signal.aborted) setError('Courses are temporarily unavailable.')
+    })
+    return () => controller.abort()
+  }, [needsCatalog, catalog, catalogAttempt])
   useEffect(() => {
     if (section !== 'leaderboard' && section !== 'discuss') return
     let live = true
+    setFeedError('')
     const timezone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
     const url = section === 'leaderboard' ? `/api/v1/coins/public-leaderboard?timezone=${timezone}` : '/api/v1/discussions/public?limit=50'
-    void apiRequest<PublicRanking | PublicQuestions>(url).then(data => { if (!live) return; if ('date' in data) setRanking(data.items); else setQuestions(data.items) }).catch(() => { if (live) { setRanking([]); setQuestions([]) } })
+    void apiRequest<PublicRanking | PublicQuestions>(url).then(data => { if (!live) return; if ('date' in data) setRanking(data.items); else setQuestions(data.items) }).catch(() => {
+      if (live) setFeedError(section === 'leaderboard' ? 'Could not load the leaderboard.' : 'Could not load discussions.')
+    })
     return () => { live = false }
   }, [section, discussionRefresh])
   useEffect(() => {
@@ -100,18 +126,18 @@ export default function PublicLanding({ section, questionId = '', onNavigate, on
       .finally(() => { if (live) setDetailLoading(false) })
     return () => { live = false }
   }, [section, questionId, discussionRefresh, answerSort])
-  const filtered = useMemo(() => catalog.filter(course => `${course.name} ${course.provider} ${course.level} ${course.description}`.toLowerCase().includes(query.trim().toLowerCase())), [catalog, query])
+  const filtered = useMemo(() => (catalog ?? []).filter(course => `${course.name} ${course.provider} ${course.level} ${course.description}`.toLowerCase().includes(query.trim().toLowerCase())), [catalog, query])
   const title = section === 'leaderboard' ? "Today's learner leaderboard" : section === 'discuss' ? 'Community discussions' : 'Learn coding, cloud and AI'
   const visibleQuestions = useMemo(() => {
     const term = discussionSearch.trim().toLowerCase()
-    return questions.filter(item => (!discussionCourse || item.course_name === discussionCourse) &&
+    return (questions ?? []).filter(item => (!discussionCourse || item.course_name === discussionCourse) &&
       (!discussionTag || item.tags.includes(discussionTag)) &&
       (discussionSort !== 'unanswered' || item.answer_count === 0) &&
       (!term || `${item.title} ${item.body} ${item.author_name} ${item.tags.join(' ')} ${item.course_name ?? ''} ${item.answers.map(answer => answer.body).join(' ')}`.toLowerCase().includes(term)))
       .sort((a, b) => discussionSort === 'votes' ? b.votes - a.votes : discussionSort === 'answered' ? b.answer_count - a.answer_count : Date.parse(b.created_at) - Date.parse(a.created_at))
   }, [questions, discussionSearch, discussionCourse, discussionSort, discussionTag])
-  const discussionCourses = useMemo(() => [...new Set(questions.flatMap(item => item.course_name ? [item.course_name] : []))].sort(), [questions])
-  const discussionTags = useMemo(() => [...new Set(questions.flatMap(item => item.tags))].slice(0, 7), [questions])
+  const discussionCourses = useMemo(() => [...new Set((questions ?? []).flatMap(item => item.course_name ? [item.course_name] : []))].sort(), [questions])
+  const discussionTags = useMemo(() => [...new Set((questions ?? []).flatMap(item => item.tags))].slice(0, 7), [questions])
   const loadMorePublicAnswers = async () => {
     if (!questionId || detailNextOffset === null || detailLoading) return
     setDetailLoading(true); setDetailError('')
@@ -121,25 +147,44 @@ export default function PublicLanding({ section, questionId = '', onNavigate, on
     } catch (reason) { setDetailError(reason instanceof Error ? reason.message : 'More answers could not be loaded.') }
     finally { setDetailLoading(false) }
   }
-  return <div className="public-site">
-    <header className="public-header"><a className="public-brand" href="/" onClick={e => { e.preventDefault(); history.pushState({}, '', '/'); window.dispatchEvent(new PopStateEvent('popstate')) }}><span className="public-brand-icon"><CloudLearningMark size={27}/></span>Cloud Learning</a>
-      <nav aria-label="Main navigation"><a className={section === 'learn' ? 'active' : ''} href="/learn">Learn</a><a className={section === 'leaderboard' ? 'active' : ''} href="/leaderboard">Leaderboard</a><a className={section === 'discuss' ? 'active' : ''} href="/discussions">Discuss</a><a className={section === 'certifications' ? 'active' : ''} href="/certifications">Certifications</a></nav>
+  const authDialog = authMode && <div className="public-auth-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) dismissAuth() }}><section className="public-auth-modal" role="dialog" aria-modal="true" aria-label={authMode === 'signup' ? 'Create your CloGo account' : 'Sign in to CloGo'}><button className="public-auth-close" type="button" aria-label="Close sign-in" onClick={dismissAuth}><X size={20}/></button>{authPending ? <p role="status">Finishing sign-out…</p> : <LoginScreen initialMode={authMode} onContinue={onContinue}/>}</section></div>
+  if (section === 'preview' && previewCourseId) return <>
+    <PublicCoursePreview key={previewCourseId} courseId={previewCourseId} scrollRegion={scrollRegion} onBack={() => onPageNavigate(PUBLIC_COURSES_PATH)}
+      onContinue={topicId => { onCoursePath(previewCourseId, topicId); openSignIn() }}/>
+    {authDialog}
+  </>
+
+  const practice = section === 'practice'
+  const activeSection = section === 'home' ? 'learn' : section
+  return <div className={`public-site${practice ? ' adventure-app' : ''}${practice && examFocused ? ' adv-exam-focused' : ''}`}>
+    {!examFocused && <header className="public-header"><a className="public-brand" href="/" onClick={followPageLink}><span className="public-brand-icon clogo-mark-tile"><CloGoMark/></span>CloGo</a>
+      <nav className="adv-primary-nav" aria-label="Main navigation">
+        {publicDestinations.map(({ id, label, publicPath, publicSection }) => {
+          const active = activeSection === publicSection
+          return <a key={id} href={publicPath} onClick={followPageLink}
+            className={`adv-button adv-primary-nav-link${active ? ' is-active' : ''}`}
+            aria-current={active ? (section === 'home' ? 'location' : 'page') : undefined}>{label}</a>
+        })}
+      </nav>
       <div className="public-auth"><button className="public-login" onClick={openSignIn}>Log in</button><button className="public-register" onClick={openRegister}>Register</button></div>
-    </header>
-    {section === 'home' ? <main className="public-home">
+    </header>}
+    <main key={section === 'discuss' ? questionId || section : section} ref={scrollRegion} className={practice ? 'public-content adv-main' : 'public-content'} tabIndex={0}>
+    {practice ? <div className="adv-page adv-page-practice"><PracticeTestSection catalog={[]} online={online} onExamFocus={onExamFocus} onGuestSignIn={openSignIn}/></div>
+    : section === 'session' ? <div className="public-main"><AppLoadingScreen inline message="Restoring your session…" /></div> : section === 'home' ? <div className="public-home">
       <section className="public-home-hero">
-        <div className="public-home-copy"><span className="public-kicker">FREE LEARNING FOR YOUR NEXT BIG STEP</span><h1>Learn a skill. Build your <span>next opportunity.</span></h1><p>Explore free learning paths in programming, cloud, data, AI, and more. Learn with bite-sized lessons, practise with quizzes, and get ready for the certifications you choose.</p><div className="public-home-actions"><button className="hero-cta" onClick={openRegister}>Create your free account <ArrowRight size={18}/></button><button className="public-home-secondary" onClick={onOpenLearn}>Explore all courses <BookOpen size={17}/></button></div><div className="public-home-proof"><span><BookOpen size={17}/> Free guided learning</span><span><Code2 size={17}/> Lessons and practice</span><span><Trophy size={17}/> Track your progress</span></div></div>
+        <div className="public-home-copy"><span className="public-kicker">FREE LEARNING FOR YOUR NEXT BIG STEP</span><h1>Learn a skill. Build your <span>next opportunity.</span></h1><p>Explore free learning paths in programming, cloud, data, AI, and more. Learn with bite-sized lessons, practise with quizzes, and get ready for the certifications you choose.</p><div className="public-home-actions"><a className="hero-cta" href={PUBLIC_COURSES_PATH} onClick={followPageLink}>Start learning <ArrowRight size={18}/></a></div><div className="public-home-proof"><span><BookOpen size={17}/> Free guided learning</span><span><Code2 size={17}/> Lessons and practice</span><span><Trophy size={17}/> Track your progress</span></div></div>
         <div className="public-home-visual" aria-label="A welcoming robot study companion"><LandingRobot/><span className="robot-greeting" aria-hidden="true">Hi! Ready to learn? <span>👋</span></span></div>
       </section>
-    </main> : section === 'learn' ? <>
-      <section className="public-hero"><div className="hero-copy"><span className="public-kicker">FREE SOFTWARE CERTIFICATION LEARNING</span><h1>Learn software skills and prepare for certifications — for free.</h1><p>Explore learning paths across cloud, programming, data, AI, and other software technologies. Study lessons, practice with quizzes, and build skills at your own pace.</p><button className="hero-cta" onClick={openRegister}>Start learning for free <ArrowRight size={18}/></button><div className="hero-proof"><span><BookOpen size={16}/> {catalog.length || '…'} {catalog.length === 1 ? 'course available' : 'courses available'}</span><span><Code2 size={16}/> Lessons · quizzes · progress</span></div></div></section>
-      <main className="public-main" id="public-course-catalog"><div className="public-section-heading"><div><span className="public-kicker">START EXPLORING</span><h2>Explore all courses</h2><p>Find a course that fits what you want to learn.</p></div><span className="course-count">{filtered.length} courses</span></div>
+    </div> : section === 'learn' ?
+      <div className="public-main" id="public-course-catalog"><div className="public-section-heading"><div><span className="public-kicker">START EXPLORING</span><h1>Explore all courses</h1><p>Find a course that fits what you want to learn.</p></div>{catalog && <span className="course-count">{filtered.length} courses</span>}</div>
         <label className="public-search"><Search size={18}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search courses, topics or providers"/></label>
-        {error && <p className="public-error">{error}</p>}
-        <div className="public-course-grid">{filtered.map(course => <article className="public-course-card" key={course.id}><div className="public-course-logo"><CourseMark course={course}/></div><span className="course-provider">{course.provider} · {course.level}</span><h3>{course.name}</h3><p>{course.description || `Build practical skills with this ${course.level.toLowerCase()} learning path.`}</p><div className="course-meta"><span><BookOpen size={14}/> {course.topic_count} lessons</span><span>{course.hours ? `${course.hours} hours` : 'Self-paced'}</span></div><button onClick={openSignIn}>View course <ArrowRight size={16}/></button></article>)}</div>
-      </main>
-    </> : section === 'certifications' ? <main className="public-main public-view public-certification-view"><CertificationPathsView certifications={[]} courses={catalog} courseActionLabel="Log in to start course" onCoursePath={courseId => { onCoursePath(courseId); openSignIn() }}/></main> : <main className={`public-main public-view${section === 'discuss' ? ' public-discuss-view' : ''}`}>
-      {section === 'leaderboard' ? <><span className="public-kicker">CLOUD LEARNING COMMUNITY · DAILY XP</span><h1>{title}</h1><p className="public-view-lead">Learners who earn more than 10 XP today appear here, ranked by today’s XP.</p><section className="public-list">{ranking.length ? ranking.map(person => <div className="public-rank-row" key={`${person.rank}-${person.display_name}`}><span className="rank-number">{person.rank}</span><PublicAvatar name={person.display_name} imageUrl={person.avatar_url} className="rank-avatar"/><b>{person.display_name}</b><span className="rank-xp">{person.earned} XP today</span></div>) : <div className="public-empty"><Trophy/><b>No learners have reached the daily XP board yet</b><span>Earn more than 10 XP today to appear on the leaderboard.</span></div>}</section></> : questionId ? <>
+        {!catalog && !error && <p role="status">Loading courses…</p>}
+        {error && <p className="public-error" role="alert">{error} <button type="button" className="text-link" onClick={() => setCatalogAttempt(attempt => attempt + 1)}>Try again</button></p>}
+        <div className="public-course-grid">{filtered.map(course => <article className="public-course-card" key={course.id}><div className="public-course-logo"><CourseMark course={course}/></div><span className="course-provider">{course.provider} · {course.level}</span><h3>{course.name}</h3><p>{course.description || `Build practical skills with this ${course.level.toLowerCase()} learning path.`}</p><div className="course-meta"><span><BookOpen size={14}/> {course.topic_count} lessons</span><span>{course.hours ? `${course.hours} hours` : 'Self-paced'}</span></div><a className="public-course-action" href={publicCourseUrl(course.id)} onClick={followPageLink}>View course <ArrowRight size={16}/></a></article>)}</div>
+      </div>
+    : section === 'certifications' ? <div className="public-main public-view public-certification-view"><CertificationPathsView certifications={[]} courses={catalog ?? []} courseActionLabel="View course" onCoursePath={courseId => onPageNavigate(publicCourseUrl(courseId))}/></div> : <div className={`public-main public-view${section === 'discuss' ? ' public-discuss-view' : ''}`}>
+      {!questionId && feedError && <div className="public-error" role="alert">{feedError} <button type="button" className="text-link" onClick={() => setDiscussionRefresh(value => value + 1)}>Try again</button></div>}
+      {section === 'leaderboard' ? <><span className="public-kicker">CloGo COMMUNITY · DAILY XP</span><h1>{title}</h1><p className="public-view-lead">Learners who earn more than 10 XP today appear here, ranked by today’s XP.</p><section className="public-list">{!ranking && !feedError ? <p role="status">Loading leaderboard…</p> : ranking?.length ? ranking.map(person => <div className="public-rank-row" key={`${person.rank}-${person.display_name}`}><span className="rank-number">{person.rank}</span><PublicAvatar name={person.display_name} imageUrl={person.avatar_url} className="rank-avatar"/><b>{person.display_name}</b><span className="rank-xp">{person.earned} XP today</span></div>) : !feedError && <div className="public-empty"><Trophy/><b>No learners have reached the daily XP board yet</b><span>Earn more than 10 XP today to appear on the leaderboard.</span></div>}</section></> : questionId ? <>
         <button className="public-detail-back" onClick={() => onNavigate()}><ArrowLeft size={16}/>All discussions</button>
         {detailLoading && !publicQuestion ? <div className="public-empty"><MessageCircle/><span>Loading discussion…</span></div> : detailError && !publicQuestion ? <div className="public-empty"><MessageCircle/><b>Discussion unavailable</b><span>{detailError}</span><button onClick={() => setDiscussionRefresh(value => value + 1)}>Try again</button></div> : publicQuestion && <>
           <article className="public-detail-post"><button className="public-detail-vote" onClick={openSignIn} aria-label={`Vote for question, ${publicQuestion.votes} votes`}><ThumbsUp size={19}/><b>{publicQuestion.votes}</b></button><div className="public-detail-content"><h2>{publicQuestion.title}</h2><div className="public-detail-body">{publicQuestion.body}</div>{(publicQuestion.course_name || publicQuestion.tags.length > 0) && <div className="public-question-tags">{publicQuestion.course_name && <span>{publicQuestion.course_name}</span>}{publicQuestion.tags.map(tag => <span key={tag}># {tag}</span>)}</div>}<div className="public-detail-footer"><button onClick={openSignIn}>Report post</button><button className="public-discuss-author" onClick={openSignIn}><PublicAvatar name={publicQuestion.author_name} imageUrl={publicQuestion.avatar_url}/><span><b>{publicQuestion.author_name}</b><small>{new Date(publicQuestion.created_at).toLocaleDateString()}</small></span></button></div></div></article>
@@ -151,15 +196,16 @@ export default function PublicLanding({ section, questionId = '', onNavigate, on
       </> : <>
         <header className="public-discuss-heading"><div><span className="public-kicker">LEARN TOGETHER</span><h1>Q&amp;A Discussions</h1><p className="public-view-lead">Ask a question, share what you know, and learn from the community.</p></div></header>
         <form className="public-discuss-search" onSubmit={event => event.preventDefault()}><Search size={19}/><input aria-label="Search discussions" value={discussionSearch} onChange={event => setDiscussionSearch(event.target.value)} placeholder="Search questions and discussions…"/><button type="submit">Search</button></form>
-        <div className="public-discuss-toolbar"><label><span className="sr-only">Sort discussions</span><select value={discussionSort} onChange={event => setDiscussionSort(event.target.value as typeof discussionSort)}><option value="trending">Trending</option><option value="newest">Newest</option><option value="unanswered">Unanswered</option><option value="answered">Most answers</option><option value="votes">Most helpful</option></select></label><label><span className="sr-only">Filter by course</span><select value={discussionCourse} onChange={event => setDiscussionCourse(event.target.value)}><option value="">All courses</option>{discussionCourses.map(course => <option key={course}>{course}</option>)}</select></label><button className="public-discuss-refresh" aria-label="Refresh discussions" onClick={() => setDiscussionRefresh(value => value + 1)}><RefreshCw size={17}/></button><button className="public-discuss-ask" onClick={openSignIn}><Plus size={17}/>Ask a question</button></div>
+        <div className="public-discuss-toolbar"><label><span className="sr-only">Sort discussions</span><select value={discussionSort} onChange={event => setDiscussionSort(event.target.value as typeof discussionSort)}><option value="trending">Trending</option><option value="newest">Newest</option><option value="unanswered">Unanswered</option><option value="answered">Most answers</option><option value="votes">Most helpful</option></select></label><label><span className="sr-only">Filter by course</span><select value={discussionCourse} onChange={event => setDiscussionCourse(event.target.value)}><option value="">All courses</option>{discussionCourses.map(course => <option key={course}>{course}</option>)}</select></label><button className="public-discuss-ask" onClick={openSignIn}><Plus size={17}/>Ask a question</button></div>
         <div className="public-discuss-topics" role="group" aria-label="Filter by topic"><button className={!discussionTag ? 'is-selected' : ''} onClick={() => setDiscussionTag('')}>All topics</button>{discussionTags.map(tag => <button key={tag} className={discussionTag === tag ? 'is-selected' : ''} onClick={() => setDiscussionTag(tag)}># {tag}</button>)}</div>
-        <section className="public-discussions">{visibleQuestions.length ? visibleQuestions.map(item => <article className="public-question" key={item.id}>
+        <section className="public-discussions">{!questions && !feedError ? <p role="status">Loading discussions…</p> : visibleQuestions.length ? visibleQuestions.map(item => <article className="public-question" key={item.id}>
           <button className="public-question-title" onClick={() => onNavigate(item.id)}>{item.title}</button>
           {(item.course_name || item.tags.length > 0) && <div className="public-question-tags">{item.course_name && <span>{item.course_name}</span>}{item.tags.map(tag => <span key={tag}># {tag}</span>)}</div>}
           <footer><div className="public-question-actions"><button onClick={openSignIn} aria-label="Vote for this question"><ThumbsUp size={16}/>{item.votes} {item.votes === 1 ? 'vote' : 'votes'}</button><button onClick={() => onNavigate(item.id)}><MessageCircle size={16}/>{item.answer_count} {item.answer_count === 1 ? 'answer' : 'answers'}</button></div><button className="public-discuss-author" onClick={openSignIn}><PublicAvatar name={item.author_name} imageUrl={item.avatar_url}/><span><b>{item.author_name}</b><small>{new Date(item.created_at).toLocaleDateString()}</small></span></button></footer>
-        </article>) : <div className="public-empty"><MessageCircle/><b>{discussionSearch || discussionCourse ? 'No matching questions' : 'Community conversations will appear here'}</b><span>{discussionSearch || discussionCourse ? 'Try a different search or course.' : 'Questions from learners will appear here.'}</span></div>}</section>
+        </article>) : !feedError && <div className="public-empty"><MessageCircle/><b>{discussionSearch || discussionCourse ? 'No matching questions' : 'Community conversations will appear here'}</b><span>{discussionSearch || discussionCourse ? 'Try a different search or course.' : 'Questions from learners will appear here.'}</span></div>}</section>
       </>}
-    </main>}
-    {authMode && <div className="public-auth-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) dismissAuth() }}><section className="public-auth-modal" role="dialog" aria-modal="true" aria-label={authMode === 'signup' ? 'Create your Cloud Learning account' : 'Sign in to Cloud Learning'}><button className="public-auth-close" type="button" aria-label="Close sign-in" onClick={dismissAuth}><X size={20}/></button><LoginScreen initialMode={authMode} onContinue={onContinue}/></section></div>}
+    </div>}
+    </main>
+    {authDialog}
   </div>
 }

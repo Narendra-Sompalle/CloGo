@@ -45,7 +45,7 @@ export default function AdminInvitation() {
         <p className="login-card-copy" role="alert">{error || 'Open the link in your invitation email, or ask an administrator for a new one.'}</p>
         <a className="button subtle-button" href="/admin">Go to admin sign-in</a>
       </> : <>
-        <p className="login-card-copy">Choose a password to sign in to the Cloud Learning admin portal.</p>
+        <p className="login-card-copy">Choose a password to sign in to the CloGo admin portal.</p>
         <form onSubmit={submit}>
           <label htmlFor="invite-new-password">New password</label>
           <input id="invite-new-password" type="password" autoComplete="new-password" minLength={8} maxLength={128}

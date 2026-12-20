@@ -1,5 +1,5 @@
 import { useCartoon } from './CartoonState'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import {
   AnimatePresence,
   motion,
@@ -8,6 +8,7 @@ import {
 } from 'framer-motion'
 import {
   CreditCard,
+  Crown,
   Flame,
   LogOut,
   Settings,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react'
 import type { Certification } from '../types'
 import type { AdventureScreen } from './types'
-import CloudLearningMark from '../CloudLearningMark'
+import CloGoMark from '../CloGoMark'
 import { AdventureDialog, SpringButton } from './ui'
 import { useAdventure } from './AdventureState'
 import { destinations } from './navigation'
@@ -45,11 +46,13 @@ function Counter({ value, label }: { value: string | number; label: string }) {
 
 export default function AdventureShell({
   children,
+  scrollRegion,
   screen,
   name,
   catalog,
   pathId,
   onNavigate,
+  onOpenSubscription,
   onLogout,
   notifications,
   online,
@@ -61,11 +64,13 @@ export default function AdventureShell({
   onRefreshStreak,
 }: {
   children: ReactNode
+  scrollRegion: RefObject<HTMLElement>
   screen: AdventureScreen
   name: string
   catalog: Certification[]
   pathId: string
   onNavigate: (screen: AdventureScreen) => void
+  onOpenSubscription?: () => void
   onLogout: () => void
   notifications: ReactNode
   online: boolean
@@ -99,6 +104,7 @@ export default function AdventureShell({
   }
   const accountMenuRef = useRef<HTMLDivElement>(null)
   const avatarRef = useRef<HTMLButtonElement>(null)
+  const primaryNavRef = useRef<HTMLElement>(null)
   const { xp, earnedXp, wallet, walletError, streak } = useAdventure()
   const reduced = useReducedMotion()
   useEffect(() => {
@@ -126,15 +132,35 @@ export default function AdventureShell({
     setAccountMenuOpen(false)
     onNavigate(target)
   }
+  const openSubscription = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!onOpenSubscription || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    onOpenSubscription()
+  }
   const level = Math.floor(earnedXp / 500) + 1
   const activeScreen = ['path', 'lesson', 'quiz', 'catalog'].includes(screen)
     ? 'dashboard'
     : screen === 'active-users' ? 'challenges' : screen
-  const primaryDestinations = destinations
+  useEffect(() => {
+    const navigation = primaryNavRef.current
+    const active = navigation?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!navigation || !active) return
+
+    const revealActive = () => {
+      const visible = navigation.getBoundingClientRect()
+      const tab = active.getBoundingClientRect()
+      if (tab.left < visible.left) navigation.scrollLeft += tab.left - visible.left
+      else if (tab.right > visible.right) navigation.scrollLeft += tab.right - visible.right
+    }
+    revealActive()
+    const observer = new ResizeObserver(revealActive)
+    observer.observe(navigation)
+    return () => observer.disconnect()
+  }, [activeScreen, examFocused])
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className={`adventure-app min-h-screen bg-slate-50 text-slate-800${screen === 'dashboard' ? ' cp-course-home' : ''}${reading ? ' adv-reading' : ''}${screen === 'lesson' ? ' adv-lesson-reading' : ''}${examFocused ? ' adv-exam-focused' : ''}`}
+        className={`adventure-app bg-slate-50 text-slate-800${screen === 'dashboard' ? ' cp-course-home' : ''}${reading ? ' adv-reading' : ''}${screen === 'lesson' ? ' adv-lesson-reading' : ''}${examFocused ? ' adv-exam-focused' : ''}`}
       >
         <a className="adv-skip" href="#adventure-main">
           Skip to content
@@ -153,26 +179,33 @@ export default function AdventureShell({
           <SpringButton
             className="adv-logo"
             onClick={() => navigate('dashboard')}
-            aria-label="Cloud Learning home"
+            aria-label="CloGo home"
           >
-            <span>
-              <CloudLearningMark size={28} />
+            <span className="clogo-mark-tile">
+              <CloGoMark />
             </span>
-            Cloud Learning
+            CloGo
           </SpringButton>
-          <nav className="adv-primary-nav" aria-label="Primary navigation">
-            {primaryDestinations.map(({ id, label }) => (
-              <SpringButton
+          <nav ref={primaryNavRef} className="adv-primary-nav" aria-label="Primary navigation">
+            {destinations.map(({ id, label }) => (
+              <button
                 key={id}
+                type="button"
                 onClick={() => navigate(id)}
-                className={`adv-primary-nav-link ${activeScreen === id ? 'is-active' : ''}`}
+                className={`adv-button adv-primary-nav-link${activeScreen === id ? ' is-active' : ''}`}
                 aria-current={activeScreen === id ? 'page' : undefined}
               >
                 {label}
-              </SpringButton>
+              </button>
             ))}
           </nav>
           <div className="adv-header-stats">
+            {premiumAccess !== true && (
+              <a className="adv-button adv-upgrade-link" href="/subscribe" title="Upgrade to Premium" onClick={openSubscription}>
+                <Crown size={16} aria-hidden="true" />
+                Go Pro
+              </a>
+            )}
             <SpringButton
               className="adv-stat adv-streak cp-streak-badge"
               title={`${streak} day study streak`}
@@ -186,7 +219,6 @@ export default function AdventureShell({
             >
               <Flame size={20} />
               <Counter value={streak} label={`${streak} day streak`} />
-              <small>day streak</small>
             </SpringButton>
             <SpringButton
               className="adv-stat adv-gems"
@@ -234,13 +266,13 @@ export default function AdventureShell({
                 </span>
               </div>}
               <SpringButton onClick={() => navigate('profile')}><UserRound size={16}/>Your profile</SpringButton>
-              <a href="/subscribe"><CreditCard size={16}/>{premiumAccess ? 'Manage subscription' : premiumAccess === false ? 'Upgrade plan' : 'Subscription'}</a>
+              <a href="/subscribe" onClick={openSubscription}><CreditCard size={16}/>{premiumAccess ? 'Manage subscription' : premiumAccess === false ? 'Upgrade plan' : 'Subscription'}</a>
               <SpringButton onClick={() => navigate('settings')}><Settings size={16}/>Settings</SpringButton>
               <SpringButton onClick={() => { setAccountMenuOpen(false); onLogout() }}><LogOut size={16}/>Sign out</SpringButton>
             </div>}
           </div>
         </header>}
-        <main id="adventure-main" tabIndex={-1} className={`adv-main${screen === 'catalog' ? ' adv-main-catalog' : ''}`}>
+        <main ref={scrollRegion} id="adventure-main" tabIndex={0} className={`adv-main${screen === 'catalog' ? ' adv-main-catalog' : ''}`}>
           {!online && !examFocused && (
             <div className="adv-offline" role="status">
               <WifiOff size={16} />
@@ -250,18 +282,15 @@ export default function AdventureShell({
               </SpringButton>
             </div>
           )}
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              className={`adv-page${screen === 'catalog' ? ' adv-page-catalog' : ''}${screen === 'mock-test' ? ' adv-page-practice' : ''}${screen === 'challenges' || screen === 'active-users' ? ' adv-page-challenges' : ''}${screen === 'discussions' ? ' adv-page-community' : ''}${screen === 'leaderboard' ? ' adv-page-leaderboard' : ''}`}
-              key={screen === 'active-users' ? 'challenges' : screen}
-              initial={reduced ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: reduced ? 0 : -8 }}
-              transition={{ duration: 0.2 }}
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            className={`adv-page${screen === 'catalog' ? ' adv-page-catalog' : ''}${screen === 'mock-test' ? ' adv-page-practice' : ''}${screen === 'challenges' || screen === 'active-users' ? ' adv-page-challenges' : ''}${screen === 'discussions' ? ' adv-page-community' : ''}${screen === 'leaderboard' ? ' adv-page-leaderboard' : ''}`}
+            key={screen === 'active-users' ? 'challenges' : screen}
+            initial={reduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.2 }}
+          >
+            {children}
+          </motion.div>
         </main>
         {walletOpen && !examFocused && (
           <AdventureDialog
@@ -292,7 +321,6 @@ export default function AdventureShell({
             canLearn={
               !!catalog.find((path) => path.id === pathId)?.topics.length
             }
-            onRefresh={() => void refreshStreak()}
             onLearn={() => {
               setStreakOpen(false)
               navigate('path')

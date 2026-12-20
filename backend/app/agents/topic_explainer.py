@@ -98,7 +98,7 @@ async def explain_topic(
     from google.genai import types
 
     instruction = (
-        "You are Cloudpath's plain-English topic tutor. Explain only the supplied topic, "
+        "You are CloGo's plain-English topic tutor. Explain only the supplied topic, "
         "using the supplied material as the source of truth. Write for a beginner in clear, "
         "short sentences; define jargon instead of repeating it. When learner_focus is present, "
         "treat it as the learner's actual question: answer that question directly in the first "

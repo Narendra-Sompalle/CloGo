@@ -2,7 +2,7 @@
 .adventure-app .cp-compact-path-page > .back-link { margin: 0 0 12px; padding-block: 0; font-size: 12px; }
 .adventure-app .cp-compact-path-page > .adv-page-intro { min-height: 0; padding: 0 0 12px; margin: 0; background: transparent; border: 0; box-shadow: none; }
 .adventure-app .cp-compact-path-page > .adv-page-intro .adv-intro-copy { gap: 4px; }
-.adventure-app .cp-compact-path-page > .adv-page-intro h1 { margin: 0 0 4px; font-size: clamp(23px,2.2vw,29px); line-height: 1.25; }
+.adventure-app .cp-compact-path-page > .adv-page-intro h1 { margin: 0 0 4px; }
 .adventure-app .cp-compact-path-page > .adv-page-intro p { margin: 0; font-size: 13px; line-height: 1.5; }
 .adventure-app .adv-course-journey .adv-journey-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
 .adventure-app .adv-course-journey .adv-journey-tools { flex: 0 1 auto; min-width: 0; margin-left: auto; }
@@ -61,12 +61,14 @@
 
 /* One continuous scenery layer behind the course heading, tools, and route. */
 .adventure-app .adv-main:has(.cp-course-landscape) { padding: 0; }
-.adventure-app .cp-course-landscape { position: relative; isolation: isolate; container-type: inline-size; min-height: calc(100dvh - 85px); overflow: clip; }
+.adventure-app .adv-main:not(:has(> .adv-offline)) > .adv-page:has(.cp-course-landscape) { display: flex; flex-direction: column; min-height: 100%; }
+.adventure-app .cp-compact-path-page:has(> .cp-course-landscape) { display: flex; flex: 1 0 auto; flex-direction: column; }
+.adventure-app .cp-course-landscape { position: relative; isolation: isolate; flex: 1 0 auto; container-type: inline-size; overflow: clip; }
 .adventure-app .cp-course-landscape > .cp-road-environment { z-index: -1; }
 .adventure-app .cp-course-landscape .cp-course-intro { position: relative; z-index: 4; padding: 24px 20px 0; }
 .adventure-app .cp-course-intro > .back-link { display: inline-flex; margin: 0 0 16px; min-height: 30px; padding: 0; font-size: 12px; }
 .adventure-app .cp-course-intro > .adv-page-intro { min-height: 0; margin: 0; padding: 0 0 12px; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-.adventure-app .cp-course-intro > .adv-page-intro h1 { margin: 0 0 5px; color: var(--color-text); font-size: clamp(23px,2.2vw,29px); line-height: 1.25; }
+.adventure-app .cp-course-intro > .adv-page-intro h1 { margin: 0 0 5px; color: var(--color-text); }
 .adventure-app .cp-course-intro > .adv-page-intro p { margin: 0; color: #465446; font-size: 13px; line-height: 1.5; }
 .adventure-app .cp-course-landscape .adv-journey-toolbar { padding: 0 20px; }
 .adventure-app .cp-course-landscape .adv-journey-tools { position: absolute; top: 20px; right: 20px; z-index: 10; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin: 0; }
@@ -84,12 +86,19 @@
 .adventure-app .cp-course-landscape.is-night .adv-map-finish { background: #0f172acc; }
 .adventure-app .cp-course-landscape.is-night .adv-path-count { color: #334155; }
 .adventure-app .cp-course-landscape.is-night .cp-stop-info { --color-text: #0f172a; --color-secondary: #64748b; }
+.adventure-app .cp-course-landscape.is-night .cp-road-controls :is(.adv-secondary, .cp-travel-mode > button) { color: #172033; }
+.adventure-app .cp-course-landscape.is-night .cp-theme-dialog { color: #26263e; }
+.adventure-app .cp-course-landscape.is-night .cp-theme-dialog h2 { color: #26263e; }
+.adventure-app .cp-course-landscape.is-night .cp-theme-dialog > .adv-dialog-content > p { color: #64748b; }
+.adventure-app .cp-course-landscape.is-night .cp-theme-dialog .adv-secondary { color: #172033; }
+.adventure-app .cp-course-landscape.is-night .cp-theme-dialog .adv-dialog-close { color: #172033; }
+.adventure-app .cp-course-landscape.is-night .cp-scene-options > button { color: #26263e; }
+.adventure-app .cp-course-landscape.is-night .cp-scene-options > button[aria-pressed='true'] { color: #26263e; }
 @media(max-width:700px) {
   .adventure-app .cp-course-landscape .cp-course-intro { padding: 96px 12px 0; }
   .adventure-app .cp-course-landscape .adv-journey-tools { top: 12px; right: 12px; left: 12px; }
   .adventure-app .cp-course-landscape .cp-road-controls { flex-wrap: wrap; }
   .adventure-app .cp-course-landscape :is(.adv-journey-toolbar,.adv-journey-status) { padding-inline: 12px; }
-  .adventure-app .cp-course-landscape { min-height: calc(100dvh - 72px); }
 }
 
 .adventure-app .cp-course-intro > .adv-page-intro .adv-intro-copy { max-width: 45%; }

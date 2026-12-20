@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1380" viewBox="0 0 1800 1380">
 <defs><style>text{font-family:Arial,sans-serif;fill:#17324f}.title{font-size:38px;font-weight:bold}.sub{font-size:19px;fill:#50647a}.box{fill:white;stroke:#b8c8d8;stroke-width:2;rx:12}.hd{font-size:20px;font-weight:bold;fill:white}.f{font-size:15px}.rel{stroke:#728aa2;stroke-width:2;fill:none}.label{font-size:13px;fill:#49627b}</style></defs>
-<rect width="1800" height="1380" fill="#f2f6fa"/><text x="45" y="55" class="title">Cloudpath Learning — Backend ER Diagram</text><text x="45" y="87" class="sub">Backend database is the source of truth · Frontend ⇄ API ⇄ PostgreSQL · PK primary key · FK foreign key</text>
+<rect width="1800" height="1380" fill="#f2f6fa"/><text x="45" y="55" class="title">CloGo — Backend ER Diagram</text><text x="45" y="87" class="sub">Backend database is the source of truth · Frontend ⇄ API ⇄ PostgreSQL · PK primary key · FK foreign key</text>
 <text x="45" y="135" class="sub">CONTENT &amp; CATALOG</text><text x="650" y="135" class="sub">AI &amp; QUIZZES</text><text x="1245" y="135" class="sub">LEARNERS &amp; PROGRESS</text>
 <!-- relationship lines behind entities -->
 <g class="rel">

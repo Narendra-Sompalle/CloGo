@@ -4,20 +4,21 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-nat
 import { router, useLocalSearchParams } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { QuestionNavigator } from '@/components/QuestionNavigator'
-import { AIHelp } from '@/components/AIHelp'
 import { LessonCelebration } from '@/components/LessonCelebration'
 import { LevelProgress } from '@/components/LevelProgress'
 import { LevelRewardCard } from '@/components/LevelRewardCard'
-import { reviewPrompt } from '@/components/QuestionAIHelp'
+import { QuestionAIHelp } from '@/components/QuestionAIHelp'
 import { accountScoped } from '@/components/accountScoped'
+import { conceptSection } from '@/domain/course-progress'
 import { useLearner } from '@/contexts/LearnerContext'
-import { ApiError, getQuiz, getTopicQuizzes, pathTitle, pathTopics, getLearnerCatalog, submitQuiz as sendQuiz, type QuizDetail, type QuizResult } from '@/services/api'
+import { ApiError, getConceptQuiz, getQuiz, getTopicQuizzes, pathTitle, pathTopics, getLearnerCatalog, submitQuiz as sendQuiz, type QuizDetail, type QuizResult } from '@/services/api'
 import type { CatalogPath } from '@/types/catalog'
 import { useAuth } from '@/contexts/AuthContext'
 
 function TopicQuizScreen() {
   const { pathId, topicId } = useLocalSearchParams<{ pathId: string; topicId: string }>()
   const { user } = useAuth()
+  const learnerId = user?.learner_id
   const account = useLearner()
   const [questionIndex, setQuestionIndex] = useState(0)
   const inFlight = useRef(false)
@@ -31,25 +32,32 @@ function TopicQuizScreen() {
 
   useEffect(() => {
     let active = true
-    if (!user) { setError('Sign in to take this quiz.'); setLoading(false); return () => { active = false } }
+    if (!learnerId) { setError('Sign in to take this quiz.'); setLoading(false); return () => { active = false } }
     setLoading(true)
     setError('')
     setQuiz(null); setResult(null); setSelected({}); setQuestionIndex(0)
     inFlight.current = false
-    void Promise.all([getLearnerCatalog(), getTopicQuizzes(topicId)]).then(async ([paths, available]) => {
+    void getLearnerCatalog().then(async paths => {
       if (!active) return
       const selectedPath = paths.find(item => item.id === pathId) ?? null
       if (!selectedPath || !pathTopics(selectedPath).some(topic => topic.id === topicId)) throw new Error('This quiz is not available in the selected course.')
       setPath(selectedPath)
-      if (!available.length) throw new Error('No published quiz is available for this topic yet.')
-      const detail = await getQuiz(available[0].id)
+      const concept = conceptSection(selectedPath, topicId)
+      let detail: QuizDetail
+      if (concept) {
+        detail = await getConceptQuiz(learnerId, pathId, concept)
+      } else {
+        const available = await getTopicQuizzes(topicId)
+        if (!available.length) throw new Error('No published quiz is available for this topic yet.')
+        detail = await getQuiz(available[0].id)
+      }
       if (!active) return
       if (!detail.questions.length) throw new Error('This quiz has no published questions yet.')
       setQuiz(detail)
     }).catch(reason => { if (active) setError(reason instanceof ApiError ? reason.message : reason instanceof Error ? reason.message : 'Could not load this quiz.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [pathId, topicId, user])
+  }, [pathId, topicId, learnerId])
 
   const questions = useMemo(() => [...(quiz?.questions ?? [])].sort((a, b) => a.position - b.position), [quiz])
   const unanswered = questions.filter(question => !selected[question.id]).length
@@ -60,7 +68,11 @@ function TopicQuizScreen() {
     setWorking(true)
     setError('')
     try {
-      const graded = await sendQuiz(quiz.id, user.learner_id, path.id, questions.map(question => ({ question_id: question.id, option_id: selected[question.id] })))
+      const answers = questions.map(question => ({ question_id: question.id, option_id: selected[question.id] }))
+      const concept = conceptSection(path, topicId)
+      const graded = concept
+        ? await sendQuiz(quiz.id, user.learner_id, path.id, answers, concept)
+        : await sendQuiz(quiz.id, user.learner_id, path.id, answers)
       setResult(graded)
       await account?.refresh()
     } catch (reason) {
@@ -101,7 +113,7 @@ function TopicQuizScreen() {
                   <Text style={styles.optionText}>{option.option_text}</Text>
                 </Pressable>
               })}
-              {review ? <View style={styles.explanation}><Text style={styles.explanationTitle}>{review.correct ? 'Correct' : 'Review this answer'}</Text><Text style={styles.explanationText}>{review.explanation}</Text><AIHelp title="AI explanation" context={{ kind: 'lesson', pathId, topicId, purpose: 'exam_review' }} prompt={reviewPrompt(question, review.selected_option_id, review.correct_option_id, review.explanation)}/></View> : null}
+              {review ? <View style={styles.explanation}><Text style={styles.explanationTitle}>{review.correct ? 'Correct' : 'Review this answer'}</Text><Text style={styles.explanationText}>{review.explanation}</Text>{result && <QuestionAIHelp assessmentKind="quiz" attemptId={result.attempt_id} questionId={question.id}/>}</View> : null}
             </Reveal>
           })}
           {error ? <Text accessibilityRole="alert" style={styles.submitError}>{error}</Text> : null}

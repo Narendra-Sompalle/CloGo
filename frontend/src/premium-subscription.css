@@ -254,6 +254,41 @@
   border-bottom: 0;
 }
 
+.subscription-dump-note {
+  margin: 12px 0 0;
+  color: #4a5a70;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.subscription-dump-note a {
+  color: #194b72;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.subscription-shared-benefits {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e8eef5;
+}
+
+.subscription-shared-benefits h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.subscription-shared-benefits ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 6px 22px;
+  margin: 0;
+  padding-inline-start: 18px;
+  list-style: disc;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
 .premium-billing-history {
   margin-top: 18px;
 }

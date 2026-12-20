@@ -44,6 +44,8 @@ setup.
    | --- | --- |
    | `DATABASE_URL` | Private Supabase PostgreSQL connection string |
    | `MIGRATION_DATABASE_URL` | Optional owner connection if different from the runtime role |
+   | `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW` | Per-process PostgreSQL pool and burst limits. Defaults are 5 and 10. |
+   | `DATABASE_POOL_TIMEOUT_SECONDS` | Maximum wait for a connection. Defaults to 10 seconds. |
    | `OAUTH_FRONTEND_URL` | `https://your-service.onrender.com` |
    | `OAUTH_CALLBACK_BASE_URL` | Same public HTTPS origin |
    | `CORS_ALLOWED_ORIGINS` | Same public HTTPS origin |

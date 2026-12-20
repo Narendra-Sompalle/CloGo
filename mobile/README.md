@@ -1,4 +1,4 @@
-# Cloudpath Mobile
+# CloGo Mobile
 
 This is a separate Expo + React Native app in `mobile/`. It uses the existing FastAPI backend and database. The existing web frontend and backend source have not been changed for this app.
 
@@ -57,7 +57,7 @@ This update adds `react-native-svg` for the web's original logo and robot artwor
 
 See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the web-to-mobile implementation order, source references and acceptance gates. The signed-in app now shares XP, streak, profile and notification state; account changes clear personal screen state. New account, challenge, assessment and course completion flows are covered by fixture tests. Follow [TESTING.md](TESTING.md) for the required same-account Android/iOS checks; full web parity and release readiness are not yet claimed.
 
-Phone navigation uses five bottom tabs. Signed-in secondary tools have a single home: Practice Tests and Challenges as illustrated cards under Practice, and wallet/connections/support under Profile. The header keeps notifications; the public guest menu remains available. Lessons use short reading steps and topic quizzes use one question at a time, while preserving Cloud Learning branding and backend grading. See TESTING.md for the real-backend isolated browser runner and the remaining native acceptance gates.
+Phone navigation uses five bottom tabs. Signed-in secondary tools have a single home: Practice Tests and Challenges as illustrated cards under Practice, and wallet/connections/support under Profile. The header keeps notifications; the public guest menu remains available. Lessons use short reading steps and topic quizzes use one question at a time, while preserving CloGo branding and backend grading. See TESTING.md for the real-backend isolated browser runner and the remaining native acceptance gates.
 
 ## Practice menu — 2026-11-26
 
@@ -71,7 +71,7 @@ The signed-in header places the fire/count beside notifications. Tap it for an a
 
 The learning roadmap uses compact prerequisite cards and Start/Continue/Review actions. The current stop gently pulses; a newly unlocked stop briefly celebrates after server progress refreshes. Return from lessons/quizzes reuses the existing path. The path has a compact course header and one progress line. The large summary card, duplicate headings, metadata chips, description, level badge, bonus stop, related credentials and course-milestone panels are removed from this screen. Motion respects Reduce Motion and screen/app visibility.
 
-Lessons now follow the web reader in `frontend/src/App.tsx`: one continuous published article, Study help, documentation links and a floating Cloud Learning bot. The native chat sheet has Simple English, Real example and How billing works prompts, streamed follow-ups, minimize/reopen with draft/history retention, quota/error states and cancellation. It shares the existing authenticated AI transport with saved-answer explanations.
+Lessons now follow the web reader in `frontend/src/App.tsx`: one continuous published article, Study help, documentation links and a floating CloGo bot. The native chat sheet has Simple English, Real example and How billing works prompts, streamed follow-ups, minimize/reopen with draft/history retention, quota/error states and cancellation. It shares the existing authenticated AI transport with saved-answer explanations.
 
 Published `<video>`/`<source>` media appears inside the article using [Expo Video](https://docs.expo.dev/versions/v58.0.0/sdk/video/). Embedded `data:video` imports are supported, including videos appended after the HTML document. Native playback prepares embedded bytes in a temporary cache file and releases it afterward. Videos start on a tap, have native controls/fullscreen and pause for the bot, backgrounding or leaving the lesson. Hosted iframe media has an explicit Open video action; it is not silently removed. Actual codec support still depends on the device.
 

@@ -1,4 +1,4 @@
-import { ApiError, getCatalog, getLearnerCatalog, getQuiz, pathHours, pathProvider, pathTitle, pathTopics, signIn, signUp, submitQuiz, submitPracticeAttempt, subscribeToAuthExpiry, TERMS_VERSION } from '@/services/api'
+import { ApiError, getCatalog, getLearnerCatalog, getQuiz, pathHours, pathProvider, pathTitle, pathTopics, signIn, signUp, submitQuiz, submitPracticeAttempt, subscribeToAuthExpiry, TERMS_VERSION, verifySignupCode } from '@/services/api'
 
 let mockFetch: jest.Mock
 
@@ -11,7 +11,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
   } as unknown as Response
 }
 
-describe('Cloudpath API client', () => {
+describe('CloGo API client', () => {
   beforeEach(() => {
     mockFetch = jest.fn()
     globalThis.fetch = mockFetch as unknown as typeof fetch
@@ -38,14 +38,25 @@ describe('Cloudpath API client', () => {
   })
 
   it('sends explicit current terms acceptance for signup', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ user: { id: 'user-1', learner_id: 'learner-1' } }, 201))
-    await signUp(' Learner@example.com ', 'long-password', 'Learner Name', true)
+    const pending = { email: 'learner@example.com', expires_in_seconds: 600, resend_after_seconds: 60 }
+    mockFetch.mockResolvedValueOnce(jsonResponse(pending, 202))
+    await expect(signUp(' Learner@example.com ', 'long-password', 'Learner Name', true)).resolves.toEqual(pending)
     const [url, options] = mockFetch.mock.calls[0]
     expect(url).toContain('/api/v1/auth/signup')
     expect(JSON.parse(options.body)).toEqual({
       email: 'Learner@example.com', password: 'long-password', display_name: 'Learner Name',
       accepted_terms: true, terms_version: TERMS_VERSION,
     })
+  })
+
+  it('establishes the account through the email verification endpoint', async () => {
+    const user = { id: 'user-1', learner_id: 'learner-1' }
+    mockFetch.mockResolvedValueOnce(jsonResponse({ user }, 201))
+    await expect(verifySignupCode('learner@example.com', '012345')).resolves.toEqual(user)
+    const [url, options] = mockFetch.mock.calls[0]
+    expect(url).toContain('/api/v1/auth/signup/verify')
+    expect(options.credentials).toBe('include')
+    expect(JSON.parse(options.body)).toEqual({ email: 'learner@example.com', code: '012345' })
   })
 
   it('submits option identifiers for server grading', async () => {
@@ -69,7 +80,7 @@ describe('Cloudpath API client', () => {
   it('turns network failures into an actionable API error', async () => {
     mockFetch.mockRejectedValueOnce(new TypeError('network unavailable'))
     await expect(getQuiz('quiz-1')).rejects.toMatchObject({
-      name: 'ApiError', message: 'Could not reach Cloudpath. Check the API address and your network connection.',
+      name: 'ApiError', message: 'Could not reach CloGo. Check the API address and your network connection.',
     })
     expect(mockFetch).toHaveBeenCalledTimes(1)
   })
@@ -90,7 +101,7 @@ it('bounds stalled API requests and reports an actionable timeout', async () => 
   jest.useFakeTimers()
   globalThis.fetch = jest.fn((_url, options) => new Promise((_resolve, reject) => { options.signal.addEventListener('abort', () => reject(new Error('aborted'))) })) as unknown as typeof fetch
   try {
-    const promise = expect(getQuiz('quiz')).rejects.toMatchObject({ name: 'ApiError', message: 'Cloudpath took too long to respond. Refresh before retrying a saved action.' })
+    const promise = expect(getQuiz('quiz')).rejects.toMatchObject({ name: 'ApiError', message: 'CloGo took too long to respond. Refresh before retrying a saved action.' })
     await jest.advanceTimersByTimeAsync(30000)
     await promise
   } finally { jest.useRealTimers() }

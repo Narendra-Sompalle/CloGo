@@ -29,8 +29,8 @@ def send_admin_invitation(email: str, display_name: str | None, token: str) -> b
     return send_branded_email(
         email,
         display_name,
-        subject="You’re invited to administer Cloud Learning",
-        body="An administrator invited you to the Cloud Learning admin portal. Use this one-time "
+        subject="You’re invited to administer CloGo",
+        body="An administrator invited you to the CloGo admin portal. Use this one-time "
              "link within 24 hours to set your password and sign in.",
         action_label="Set up admin access",
         action_url=f"{settings.oauth_frontend_url}/admin/invite#token={token}",

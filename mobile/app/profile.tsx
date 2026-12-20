@@ -181,7 +181,7 @@ function ProfileScreen() {
         await learnerApi.updateName(name.trim());
         await Promise.all([account?.refresh(), refreshSession()]);
         setEditingName(false);
-        setMessage('Name updated across your Cloud Learning account.');
+        setMessage('Name updated across your CloGo account.');
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : 'Could not update your name.');
       } finally {
@@ -227,7 +227,7 @@ function ProfileScreen() {
         await Share.share({
           message: `${text(certificate.course_title)} certificate: ${share.page_url}`,
           url: share.page_url,
-          title: 'Share Cloudpath certificate'
+          title: 'Share CloGo certificate'
         });
         setMessage('A 30-day certificate share link was created. You can revoke it below.');
       } catch (reason) {
@@ -269,7 +269,7 @@ function ProfileScreen() {
         setWorking('');
       }
     };
-  if (!user) return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.content}><ContextBack label="Learn" to="/learn"/><SectionHero title="Your learning, together" subtitle="One account for your courses, progress, certificates and learning community." icon="user"/><View style={styles.card}><Text style={styles.cardTitle}>Make every lesson count</Text><Text style={styles.body}>Sign in with the same Cloud Learning account you use on the web.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/login')} style={styles.primary}><Text style={styles.primaryText}>Sign in</Text></Pressable><Pressable accessibilityRole="button" onPress={() => router.push('/login?mode=signup')} style={styles.secondary}><Text style={styles.secondaryText}>Create a free account</Text></Pressable></View></ScrollView></SafeAreaView>
+  if (!user) return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.content}><ContextBack label="Learn" to="/learn"/><SectionHero title="Your learning, together" subtitle="One account for your courses, progress, certificates and learning community." icon="user"/><View style={styles.card}><Text style={styles.cardTitle}>Make every lesson count</Text><Text style={styles.body}>Sign in with the same CloGo account you use on the web.</Text><Pressable accessibilityRole="button" onPress={() => router.push('/login')} style={styles.primary}><Text style={styles.primaryText}>Sign in</Text></Pressable><Pressable accessibilityRole="button" onPress={() => router.push('/login?mode=signup')} style={styles.secondary}><Text style={styles.secondaryText}>Create a free account</Text></Pressable></View></ScrollView></SafeAreaView>
 
   const mastered = progress ? Object.values(progress.topic_status).filter(status => status === 'mastered').length : undefined
   const streak = dashboard?.weekly_streak ? Number(dashboard.weekly_streak.current_streak_days) : undefined
@@ -319,7 +319,7 @@ function ProfileScreen() {
             <Text style={styles.detail}>Earned {text(item.earned_at).slice(0, 10)}{item.expires_at ? ` · Expires ${text(item.expires_at).slice(0, 10)}` : ''}</Text>
             <Text style={styles.status}>Verification: {text(item.verification_status, 'unverified')}</Text>
           </View>)}
-          {!loading && external.length === 0 ? <Text style={styles.empty}>Add a certification you earned outside Cloudpath. It will be marked unverified.</Text> : null}
+          {!loading && external.length === 0 ? <Text style={styles.empty}>Add a certification you earned outside CloGo. It will be marked unverified.</Text> : null}
           <Pressable accessibilityRole="button" accessibilityLabel="Add a vendor certification" aria-expanded={credentialOpen} onPress={() => setCredentialOpen(value => !value)} style={styles.disclosure}><Text style={styles.secondaryText}>{credentialOpen ? 'Close certification form' : 'Add a vendor certification'}</Text><Text style={styles.editArrow}>{credentialOpen ? '−' : '+'}</Text></Pressable>
           {credentialOpen ? <View style={styles.card}>
             <Text style={styles.cardTitle}>Certification details</Text>
@@ -355,7 +355,7 @@ function ProfileScreen() {
           </Reveal>
         </ScrollView>
       </KeyboardAvoidingView>
-      <ConfirmDialog visible={confirmSignOut} title="Sign out of Cloud Learning?" message="Your saved progress stays in your account." danger cancelLabel="Stay signed in" working={working === 'signout'} onCancel={() => setConfirmSignOut(false)} onConfirm={() => { setWorking('signout'); void signOutCurrentUser().then(() => router.replace('/learn')).catch(reason => { setError(reason instanceof Error ? reason.message : 'Could not revoke the server session.'); setConfirmSignOut(false) }).finally(() => setWorking('')) }} confirmLabel="Sign out"/>
+      <ConfirmDialog visible={confirmSignOut} title="Sign out of CloGo?" message="Your saved progress stays in your account." danger cancelLabel="Stay signed in" working={working === 'signout'} onCancel={() => setConfirmSignOut(false)} onConfirm={() => { setWorking('signout'); void signOutCurrentUser().then(() => router.replace('/learn')).catch(reason => { setError(reason instanceof Error ? reason.message : 'Could not revoke the server session.'); setConfirmSignOut(false) }).finally(() => setWorking('')) }} confirmLabel="Sign out"/>
       <ConfirmDialog visible={Boolean(removeTarget)} title="Remove certification?" message="This removes the self-reported record from your profile." working={Boolean(working)} onCancel={() => setRemoveTarget(null)} onConfirm={() => void confirmRemove()} confirmLabel="Remove certification"/>
     </SafeAreaView>
   )

@@ -4,7 +4,18 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database.base import Base
 from app.models.base import created, uid, updated
 
-DEFAULT_INCLUDED_TOKEN_LIMIT = 10_000
+DEFAULT_INCLUDED_TOKEN_LIMIT = 1_000
+GUEST_PREVIEW_QUESTION_LIMIT = 2
+
+
+class GuestPreviewUsage(Base):
+    __tablename__ = "guest_preview_usage"
+    network_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    questions_used: Mapped[int] = mapped_column(Integer, nullable=False)
+    __table_args__ = (CheckConstraint(
+        f"questions_used BETWEEN 1 AND {GUEST_PREVIEW_QUESTION_LIMIT}",
+        name="ck_guest_preview_questions_used",
+    ),)
 
 class AIUsagePeriod(Base):
     __tablename__ = "ai_usage_periods"

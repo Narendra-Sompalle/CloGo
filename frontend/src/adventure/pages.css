@@ -1663,7 +1663,7 @@
 
 /* Admin gets the same palette and surface treatment, with its editing layout intact. */
 .admin-shell {
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
   color: var(--cp-ink);
   background: var(--color-page);
 }
@@ -2313,7 +2313,7 @@
   background: transparent;
 }
 .device-offline-shell {
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
   background: var(--color-page);
   color: var(--cp-muted);
 }
@@ -2326,7 +2326,6 @@
   background: var(--cp-soft);
   color: var(--cp-accent);
 }
-.loading .brand-mark,
 .error-page .button.primary {
   background: linear-gradient(115deg, var(--cp-accent), var(--cp-accent-end));
   color: white;

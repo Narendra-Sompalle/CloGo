@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Icon } from './Icon'
 import { useLearningNavigation } from '@/contexts/NavigationContext'
 const items = [
-  { label: 'Learn', href: '/learn', icon: 'book', matches: ['/', '/learn', '/path/'] },
+  { label: 'Courses', href: '/learn', icon: 'book', matches: ['/', '/learn', '/path/'] },
   { label: 'Practice', href: '/practice', icon: 'code', matches: ['/practice', '/practice-tests', '/challenges'] },
   { label: 'Community', href: '/discussions', icon: 'chat', matches: ['/discussions', '/community', '/discussion/'] },
   { label: 'Leaderboard', href: '/leaderboard', icon: 'trophy', matches: ['/leaderboard'] },

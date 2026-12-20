@@ -145,6 +145,11 @@ def test_single_question_score_is_private_and_same_version_scores_are_comparable
 
 def test_paid_ai_uses_separate_allowances_and_reuses_saved_explanations(premium_app, db_factory, monkeypatch):
     (learner_id, _, exam_id, _, plan_id), users, (client, _), bank, _ = premium_app
+    allowances = client.get("/api/v1/payments/plans").json()["allowances"]
+    assert allowances["free_reading_tokens"] == 1000
+    assert allowances["premium_reading_tokens"] == 30000
+    assert allowances["premium_review_tokens"] == 20000
+    assert allowances["premium_cartoon_generations"] == 2
     with db_factory() as db:
         learner = db.get(m.Learner, learner_id)
         with pytest.raises(HTTPException) as denied:
@@ -155,6 +160,7 @@ def test_paid_ai_uses_separate_allowances_and_reuses_saved_explanations(premium_
     with db_factory() as db:
         learner = db.get(m.Learner, learner_id)
         event = reserve_usage(db, learner, "lesson_tutor", 30000)
+        assert event.reserved_included_tokens == 30000
         settle_usage(db, event, 29900, 100, "test", True)
         avatar = reserve_usage(db, learner, "cartoon_sprite", 6144)
         settle_usage(db, avatar, 0, 0, "test", False)

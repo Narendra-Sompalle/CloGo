@@ -21,7 +21,7 @@ module.exports=async ({command,evaluate,waitFor,navigate,fill,click,api,check,de
   await delay(600)
   check('hidden learning mascot stops while practice is active',await evaluate(`(()=>{const nodes=[...document.querySelectorAll('[data-testid="floating-mascot"]')].filter(n=>getComputedStyle(n).visibility==='hidden');return nodes.every(n=>['none','matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(n).transform));})()`))
   await capture('practice')
-  const target='[role="button"][aria-label="Practice Tests"]'
+  const target='[role="button"][aria-label="Practice Exams"]'
   const point=await evaluate(`(()=>{const r=(${node(target)}).getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`)
   await capture('',true)
   await command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point})
@@ -32,7 +32,7 @@ module.exports=async ({command,evaluate,waitFor,navigate,fill,click,api,check,de
   await capture('',true)
   await command('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point})
   for(let i=0;i<9;i++){await capture('',true);await delay(45)}
-  await waitFor('practice tests route',"location.pathname==='/practice-tests'&&document.body.innerText.includes('[Synthetic demo] Test exam')")
+  await waitFor('practice exams route',"location.pathname==='/practice-tests'&&document.body.innerText.includes('[Synthetic demo] Test exam')")
   check('card release routes immediately to the existing test catalog',true)
   await capture('practice-tests')
   await click('Back to Practice')

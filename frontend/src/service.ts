@@ -47,10 +47,22 @@ export const startPracticeAttempt = (learnerId: string, request: ({ mode: 'learn
 
 export const submitPracticeAttempt = (attemptId: string, answers: PracticeAnswer[], keepalive = false) => apiRequest<PracticeTestResult>(`/api/v1/practice-tests/${encodeURIComponent(attemptId)}/submit`, { method: 'POST', body: JSON.stringify({ answers }), keepalive })
 
+const guestPracticePath = '/api/v1/public/practice'
+export const guestPracticeAvailability = (signal?: AbortSignal) =>
+  apiRequest<{ available: boolean }>(`${guestPracticePath}/availability`, { signal })
+
+export const startGuestPractice = (examId: string) =>
+  apiRequest<PracticeAttempt>(`${guestPracticePath}/${encodeURIComponent(examId)}/start`, { method: 'POST' })
+
+export const submitGuestPractice = (attemptId: string, answers: PracticeAnswer[], keepalive = false) =>
+  apiRequest<PracticeTestResult>(`${guestPracticePath}/${encodeURIComponent(attemptId)}/submit`, {
+    method: 'POST', body: JSON.stringify({ answers }), keepalive,
+  })
+
 export const examDraftKey = (learnerId: string) => `cloudpath:ended-practice-attempt:${learnerId}`
 
-export const checkpointExam = (attemptId: string, finalExam: boolean, answers: PracticeAnswer[]) =>
-  apiRequest<{ accepting_answers: boolean }>(`/api/v1/${finalExam ? 'final-exams' : 'practice-tests'}/${encodeURIComponent(attemptId)}/checkpoint`, {
+export const checkpointExam = (attemptId: string, finalExam: boolean, answers: PracticeAnswer[], guest = false) =>
+  apiRequest<{ accepting_answers: boolean }>(`${guest ? guestPracticePath : `/api/v1/${finalExam ? 'final-exams' : 'practice-tests'}`}/${encodeURIComponent(attemptId)}/checkpoint`, {
     method: 'PUT', body: JSON.stringify({ answers }), signal: AbortSignal.timeout(6000),
   })
 
@@ -93,7 +105,7 @@ const mapTopic = (raw: ApiRecord): Topic => ({
   example: text(raw.example), simple: text(raw.simple_explanation), simpleExample: text(raw.simple_example), contentHtml: text(raw.content_html ?? raw.lesson_html), docs: rows(raw.assets ?? raw.documentation_links).map(asset => ({ title: text(asset.title ?? asset.name, 'Learning resource'), provider: providerName(asset.provider_name ?? asset.provider ?? asset.provider_id), topic: text(asset.topic ?? asset.topic_label, ''), url: text(asset.url ?? asset.href), sample: Boolean(asset.is_sample) })), questions: [],
 })
 export const getCatalog = async (): Promise<Certification[]> => {
-  const { providers, paths } = await api.catalog()
+  const { providers, paths } = await api.catalog(false)
   const providerIndex = new Map(rows(providers).map(item => [String(item.id), text(item.name)]))
   return rows(paths).map(raw => {
     const id = String(raw.id ?? raw.path_id ?? '')
@@ -117,7 +129,7 @@ export const getCatalog = async (): Promise<Certification[]> => {
   })
 }
 export const getLearningPath = async (pathId: string) => (await getCatalog()).find(path => path.id === pathId) ?? null
-export const getTopic = async (_pathId: string, topicId: string) => mapTopic(await api.topic(topicId))
+export const getTopic = async (_pathId: string, topicId: string, signal?: AbortSignal) => mapTopic(await api.topic(topicId, signal))
 export const getLearnerProgress = async (learnerId: string, catalogPromise: Promise<Certification[]> = getCatalog()): Promise<LearnerProgress> => {
   const base = `/api/v1/learners/${encodeURIComponent(learnerId)}`
   const [progressResponse, savedTopicsResponse, activityResponse, attemptsResponse] = await Promise.all([

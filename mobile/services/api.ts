@@ -14,8 +14,9 @@ type ErrorPayload = { detail?: string; error?: { message?: string } }
 const errorMessage = (payload: ErrorPayload | null, fallback: string) => payload?.error?.message ?? (typeof payload?.detail === 'string' ? payload.detail : fallback)
 
 export type AccountUser = { id: string; email: string; learner_id: string; display_name: string | null; is_admin: boolean; expires_at?: string | null }
+export type EmailSignup = { email: string; expires_in_seconds: number; resend_after_seconds: number }
 export const TERMS_VERSION = '2026-11-21.4'
-export type LearnerProgress = { active_path_id: string | null; topic_status: Record<string, string>; paths?: { path_id: string; status: string; completed_at: string | null }[] }
+export type LearnerProgress = { active_path_id: string | null; topic_status: Record<string, string>; read_topics?: string[]; paths?: { path_id: string; status: string; completed_at: string | null }[] }
 export type QuizOption = { id: string; option_text: string; position: number }
 export type QuizQuestion = { id: string; kind: string; prompt: string; concept: string; position: number; options: QuizOption[] }
 export type QuizDetail = { id: string; topic_id: string; title: string; pass_percent: number; questions: QuizQuestion[] }
@@ -56,8 +57,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const connection = apiConnection(path, { ...init, signal: controller.signal })
     response = await fetch(connection.url, connection.init)
   } catch {
-    if (timedOut) throw new ApiError('Cloudpath took too long to respond. Refresh before retrying a saved action.')
-    throw new ApiError('Could not reach Cloudpath. Check the API address and your network connection.')
+    if (timedOut) throw new ApiError('CloGo took too long to respond. Refresh before retrying a saved action.')
+    throw new ApiError('Could not reach CloGo. Check the API address and your network connection.')
   } finally {
     clearTimeout(timeout)
     init.signal?.removeEventListener('abort', forwardAbort)
@@ -77,7 +78,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (response.status === 401 && !path.startsWith('/api/v1/auth/')) {
       notifyAuthExpiry()
     }
-    throw new ApiError(errorMessage(payload as ErrorPayload | null, `Cloudpath returned an error (${response.status}).`), response.status)
+    throw new ApiError(errorMessage(payload as ErrorPayload | null, `CloGo returned an error (${response.status}).`), response.status)
   }
   return payload as T
 }
@@ -89,7 +90,7 @@ export async function getCatalog(): Promise<CatalogPath[]> {
 }
 
 export async function getLearnerCatalog(): Promise<CatalogPath[]> {
-  const result = await request<CatalogResponse>('/api/v1/catalog')
+  const result = await request<CatalogResponse>('/api/v1/catalog?include_content=false')
   const providers = new Map((result.providers ?? []).map(provider => [provider.id, provider.name]))
   return Array.isArray(result.paths) ? result.paths.map(path => ({
     ...path,
@@ -118,12 +119,22 @@ export async function signIn(email: string, password: string): Promise<AccountUs
   return result.user
 }
 
-export async function signUp(email: string, password: string, displayName: string, acceptedTerms: boolean): Promise<AccountUser> {
-  const result = await request<{ user: AccountUser }>('/api/v1/auth/signup', {
+export function signUp(email: string, password: string, displayName: string, acceptedTerms: boolean): Promise<EmailSignup> {
+  return request('/api/v1/auth/signup', {
     method: 'POST',
     body: JSON.stringify({ email: email.trim(), password, display_name: displayName.trim(), accepted_terms: acceptedTerms, terms_version: TERMS_VERSION }),
   })
-  if (!result?.user?.id || !result.user.learner_id) throw new ApiError('The API signup response is missing the account or learner ID.')
+}
+
+export function resendSignupCode(email: string): Promise<EmailSignup> {
+  return request('/api/v1/auth/signup/resend', { method: 'POST', body: JSON.stringify({ email }) })
+}
+
+export async function verifySignupCode(email: string, code: string): Promise<AccountUser> {
+  const result = await request<{ user: AccountUser }>('/api/v1/auth/signup/verify', {
+    method: 'POST', body: JSON.stringify({ email, code }),
+  })
+  if (!result?.user?.id || !result.user.learner_id) throw new ApiError('The API verification response is missing the account or learner ID.')
   return result.user
 }
 
@@ -143,6 +154,10 @@ export async function updateTopicProgress(learnerId: string, pathId: string, top
   await request(`/api/v1/learners/${encodeURIComponent(learnerId)}/progress/${encodeURIComponent(pathId)}/${encodeURIComponent(topicId)}`, { method: 'PUT', body: JSON.stringify({ status }) })
 }
 
+export function markTopicRead(learnerId: string, pathId: string, topicId: string) {
+  return request<{ read: boolean }>(`/api/v1/learners/${encodeURIComponent(learnerId)}/progress/${encodeURIComponent(pathId)}/${encodeURIComponent(topicId)}/read`, { method: 'PUT' })
+}
+
 export async function getSavedTopics(learnerId: string): Promise<{ topic_id: string }[]> {
   return request(`/api/v1/learners/${encodeURIComponent(learnerId)}/saved-topics`)
 }
@@ -160,9 +175,15 @@ export async function getQuiz(quizId: string): Promise<QuizDetail> {
   return request<QuizDetail>(`/api/v1/quizzes/${encodeURIComponent(quizId)}`)
 }
 
-export async function submitQuiz(quizId: string, learnerId: string, pathId: string, answers: { question_id: string; option_id: string }[]): Promise<QuizResult> {
+type ConceptQuiz = { conceptId: string; sectionTitle: string }
+
+export function getConceptQuiz(learnerId: string, pathId: string, concept: ConceptQuiz) {
+  return request<QuizDetail>(`/api/v1/learners/${encodeURIComponent(learnerId)}/courses/${encodeURIComponent(pathId)}/concepts/${encodeURIComponent(concept.conceptId)}/quiz?section_title=${encodeURIComponent(concept.sectionTitle)}`)
+}
+
+export async function submitQuiz(quizId: string, learnerId: string, pathId: string, answers: { question_id: string; option_id: string }[], concept?: ConceptQuiz): Promise<QuizResult> {
   return request<QuizResult>(`/api/v1/quizzes/${encodeURIComponent(quizId)}/attempts?learner_id=${encodeURIComponent(learnerId)}`, {
-    method: 'POST', body: JSON.stringify({ path_id: pathId, answers }),
+    method: 'POST', body: JSON.stringify({ path_id: pathId, answers, ...(concept && { concept_id: concept.conceptId, section_title: concept.sectionTitle }) }),
   })
 }
 
@@ -175,7 +196,7 @@ export async function exportCertificatePdf(learnerId: string, certificateId: str
   const path = `/api/v1/learners/${encodeURIComponent(learnerId)}/certificates/${encodeURIComponent(certificateId)}/download`
   let response: Response
   try { response = await fetch(`${baseUrl}${path}`, { credentials: 'include', headers: { Accept: 'application/pdf' } }) }
-  catch { throw new ApiError('Could not reach Cloudpath to export this certificate.') }
+  catch { throw new ApiError('Could not reach CloGo to export this certificate.') }
   if (!response.ok) {
     const detail = await response.json().catch(() => null) as ErrorPayload | null
     throw new ApiError(errorMessage(detail, `Certificate export failed (${response.status}).`), response.status)

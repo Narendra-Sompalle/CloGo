@@ -84,7 +84,7 @@ test('leaderboard exposes profile controls for real learners only', () => {
 
 test('follow notifications open the requester profile and retain read receipts', async () => {
   const item = { id: 'notice', challenge_id: null, profile_key: profile.profile_key, kind: 'follow_request', title: 'Sam requested to follow you', opponent_name: 'Sam', course_name: '', challenge_status: '', created_at: '2026-11-13T12:00:00Z', read_at: null }
-  const html = render(NotificationPanel, { id: 'bell', items: [item], unread: 1, loading: false, error: '', filter: 'all', online: true, connection: 'live', markingAll: false, hasMore: false, onChoose: noop, onFilter: noop, onClose: noop, onRefresh: noop, onMarkAll: noop, onMore: noop })
+  const html = render(NotificationPanel, { id: 'bell', items: [item], unread: 1, loading: false, error: '', filter: 'all', online: true, connection: 'live', markingAll: false, hasMore: false, onChoose: noop, onFilter: noop, onClose: noop, onMarkAll: noop, onMore: noop })
   assert.match(html, /Sam requested to follow you/); assert.match(html, /View profile/)
   assert.doesNotMatch(html, /Open challenge/)
   const calls = []

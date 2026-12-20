@@ -3,11 +3,6 @@ import { Camera, Check, Palette, RotateCcw } from 'lucide-react'
 import { AdventureDialog, SpringButton } from './ui'
 import CartoonPreview from './CartoonPreview'
 import { useCartoon } from './CartoonState'
-import {
-  HEADWEAR_PALETTE,
-  SKIN_PALETTE,
-  type CartoonTraits,
-} from './cartoonEngine'
 
 export default function CartoonStudio() {
   return <CartoonStudioView cartoon={useCartoon()} />
@@ -23,39 +18,6 @@ export function CartoonStudioView({
   const hasPhoto = Boolean(cartoon.referencePhoto || cartoon.portrait)
   const busy =
     cartoon.loading || cartoon.saving || cartoon.uploading || cartoon.generating
-  const choices: {
-    key: keyof CartoonTraits
-    title: string
-    options: { id: string; label: string }[]
-  }[] = [
-    {
-      key: 'beardStyle',
-      title: 'Facial hair',
-      options: [
-        { id: 'full', label: 'Full' },
-        { id: 'goatee', label: 'Goatee' },
-        { id: 'none', label: 'None' },
-      ],
-    },
-    {
-      key: 'glassesStyle',
-      title: 'Glasses',
-      options: [
-        { id: 'round', label: 'Round' },
-        { id: 'square', label: 'Square' },
-        { id: 'none', label: 'None' },
-      ],
-    },
-    {
-      key: 'hairStyle',
-      title: 'Hair style',
-      options: [
-        { id: 'short', label: 'Short crop' },
-        { id: 'wavy', label: 'Wavy locks' },
-        { id: 'long', label: 'Long hair' },
-      ],
-    },
-  ]
   return (
     <AdventureDialog
       title="Explorer appearance"
@@ -63,7 +25,7 @@ export function CartoonStudioView({
       className="cp-studio-dialog"
     >
       <div className="cp-studio-heading">
-        <p>Choose your explorer’s features or use a selfie to set them.</p>
+        <p>Upload a selfie to personalize your explorer.</p>
       </div>
       {cartoon.loading && <p role="status">Loading your saved explorer…</p>}
       {cartoon.loadFailed && !cartoon.loading && !cartoon.canEditAppearance && (
@@ -92,9 +54,6 @@ export function CartoonStudioView({
             <b>
               {cartoon.portrait ? 'Your cartoon twin' : 'Your vector explorer'}
             </b>
-            <p>
-              {cartoon.traits.skinName} · {cartoon.traits.hairColorLabel}
-            </p>
             <div className="cp-studio-actions">
               <SpringButton
                 className="adv-primary"
@@ -112,7 +71,7 @@ export function CartoonStudioView({
                 <SpringButton
                   className="adv-secondary"
                   disabled={busy || !cartoon.canEditAppearance}
-                  title="Apply your appearance settings to the animated, walkable character"
+                  title="Use your current look on the animated explorer"
                   onClick={cartoon.useWalkableAppearance}
                 >
                   <Palette size={15} /> Use walkable explorer
@@ -181,99 +140,23 @@ export function CartoonStudioView({
               </SpringButton>
             </div>
           )}
-          <div className="cp-studio-fields">
-            {choices.map((field) => (
-              <fieldset key={field.key}>
-                <legend>{field.title}</legend>
-                <div className="cp-studio-choices">
-                  {field.options.map((option) => (
-                    <SpringButton
-                      key={option.id}
-                      aria-pressed={cartoon.traits[field.key] === option.id}
-                      onClick={() => cartoon.updateTrait(field.key, option.id)}
-                    >
-                      {option.label}
-                    </SpringButton>
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-            <fieldset>
-              <legend>Skin tone</legend>
-              <div className="cp-color-choices">
-                {SKIN_PALETTE.map((swatch) => (
-                  <SpringButton
-                    key={swatch.id}
-                    style={{ background: swatch.hex }}
-                    aria-label={swatch.name}
-                    title={swatch.name}
-                    aria-pressed={cartoon.traits.skinHex === swatch.hex}
-                    onClick={() => {
-                      cartoon.updateTrait('skinHex', swatch.hex)
-                      cartoon.updateTrait('skinName', swatch.name)
-                    }}
-                  >
-                    {cartoon.traits.skinHex === swatch.hex && (
-                      <Check size={17} />
-                    )}
-                  </SpringButton>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>Hair color</legend>
-              <label className="cp-hair-color">
-                <input
-                  type="color"
-                  value={cartoon.traits.hairHex}
-                  aria-label="Hair color"
-                  onChange={(event) => {
-                    cartoon.updateTrait('hairHex', event.target.value)
-                    cartoon.updateTrait('hairColorLabel', 'Custom hair color')
-                  }}
-                />
-                <span>Choose your shade</span>
-              </label>
-            </fieldset>
-            <fieldset>
-              <legend>Outfit color</legend>
-              <div className="cp-color-choices">
-                {HEADWEAR_PALETTE.map((swatch) => (
-                  <SpringButton
-                    key={swatch.id}
-                    style={{ background: swatch.main }}
-                    aria-label={swatch.name}
-                    title={swatch.name}
-                    aria-pressed={cartoon.traits.headwearColorId === swatch.id}
-                    onClick={() =>
-                      cartoon.updateTrait('headwearColorId', swatch.id)
-                    }
-                  >
-                    {cartoon.traits.headwearColorId === swatch.id && (
-                      <Check size={17} />
-                    )}
-                  </SpringButton>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>Travel style</legend>
-              <div className="cp-studio-choices">
-                <SpringButton
-                  aria-pressed={cartoon.mode === 'runner'}
-                  onClick={() => cartoon.setMode('runner')}
-                >
-                  Runner
-                </SpringButton>
-                <SpringButton
-                  aria-pressed={cartoon.mode === 'motorcycle'}
-                  onClick={() => cartoon.setMode('motorcycle')}
-                >
-                  Motorcycle
-                </SpringButton>
-              </div>
-            </fieldset>
-          </div>
+          <fieldset className="cp-studio-editor cp-studio-travel">
+            <legend>Travel style</legend>
+            <div className="cp-studio-choices">
+              <SpringButton
+                aria-pressed={cartoon.mode === 'runner'}
+                onClick={() => cartoon.setMode('runner')}
+              >
+                Runner
+              </SpringButton>
+              <SpringButton
+                aria-pressed={cartoon.mode === 'motorcycle'}
+                onClick={() => cartoon.setMode('motorcycle')}
+              >
+                Motorcycle
+              </SpringButton>
+            </div>
+          </fieldset>
         </fieldset>
       </fieldset>
       {cartoon.error && (

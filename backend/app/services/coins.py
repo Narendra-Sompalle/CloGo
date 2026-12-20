@@ -3,7 +3,7 @@ from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from types import SimpleNamespace
 from fastapi import HTTPException
-from sqlalchemy import select, func, literal, or_, and_
+from sqlalchemy import select, func, literal, literal_column, or_, and_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app import models as m
@@ -336,6 +336,12 @@ def wallet_view(db, wallet):
         }
 
 
+def leaderboard_earnings():
+    # Fixed predicates let PostgreSQL use the partial indexes with prepared statements.
+    return select(m.CoinTransaction.learner_id, func.sum(m.CoinTransaction.earned_delta).label('earned')).where(
+        m.CoinTransaction.currency_version == literal_column('2'), m.CoinTransaction.earned_delta > literal_column('0'))
+
+
 def leaderboard(db, actor, course_id, limit, offset, period='overall', timezone_name='UTC', now=None):
     from app.services.quiz_challenges import require_course, public_name
     if course_id is not None:
@@ -357,20 +363,23 @@ def leaderboard(db, actor, course_id, limit, offset, period='overall', timezone_
         day = (now or datetime.now(timezone.utc)).astimezone(zone).date()
         start = datetime.combine(day, time.min, zone).astimezone(timezone.utc)
         end = datetime.combine(day + timedelta(days=1), time.min, zone).astimezone(timezone.utc)
-    earnings_query = select(m.CoinTransaction.learner_id, func.sum(m.CoinTransaction.earned_delta).label('score')).where(m.CoinTransaction.currency_version == 2)
-    if course_id is not None:
-        earnings_query = earnings_query.where(m.CoinTransaction.course_id == course_id)
-    if period == 'daily':
-        earnings_query = earnings_query.where(m.CoinTransaction.created_at >= start, m.CoinTransaction.created_at < end)
-    earned = earnings_query.group_by(m.CoinTransaction.learner_id).subquery()
     scores = select(m.Learner.id.label('learner_id'), m.Learner.profile_key, m.Learner.display_name, m.Learner.is_demo,
         m.LearnerPath.challenge_label if course_id is not None else literal(None).label('challenge_label'),
-        func.coalesce(m.CoinWallet.earned, 0).label('lifetime_earned'),
-        ((func.coalesce(m.CoinWallet.balance, WELCOME) - func.coalesce(m.CoinWallet.reserved, 0))
-            if bucket_ranking else func.coalesce(earned.c.score, 0)).label('score'),
-        func.coalesce(earned.c.score, 0).label('earned')).outerjoin(earned, earned.c.learner_id == m.Learner.id).outerjoin(
-            m.CoinWallet, m.CoinWallet.learner_id == m.Learner.id).where(
+        func.coalesce(m.CoinWallet.earned, 0).label('lifetime_earned')).outerjoin(
+        m.CoinWallet, m.CoinWallet.learner_id == m.Learner.id).where(
         m.Learner.display_name.is_not(None), ~m.Learner.display_name.contains('@'))
+    positive_earnings = leaderboard_earnings()
+    if bucket_ranking:
+        scores = scores.add_columns((func.coalesce(m.CoinWallet.balance, WELCOME) -
+                                     func.coalesce(m.CoinWallet.reserved, 0)).label('score'))
+    else:
+        earnings_query = positive_earnings
+        if course_id is not None:
+            earnings_query = earnings_query.where(m.CoinTransaction.course_id == course_id)
+        if period == 'daily':
+            earnings_query = earnings_query.where(m.CoinTransaction.created_at >= start, m.CoinTransaction.created_at < end)
+        earned = earnings_query.group_by(m.CoinTransaction.learner_id).subquery()
+        scores = scores.add_columns(earned.c.earned.label('score')).join(earned, earned.c.learner_id == m.Learner.id)
     if course_id is not None:
         scores = scores.join(m.LearnerPath, m.LearnerPath.learner_id == m.Learner.id).where(
             m.LearnerPath.path_id == course_id, m.LearnerPath.status.in_(['in_progress', 'completed']))
@@ -378,11 +387,32 @@ def leaderboard(db, actor, course_id, limit, offset, period='overall', timezone_
         # Do not join enrollments: one learner may have earned coins in many courses.
         scores = scores.where((m.Learner.user_id.is_not(None)) | m.Learner.is_demo.is_(True))
     scores = scores.subquery()
-    ranked = select(scores, func.dense_rank().over(order_by=scores.c.score.desc()).label('rank'),
-        func.count().over(partition_by=func.lower(func.substr(func.trim(scores.c.display_name), 1, 80))).label('name_count')).subquery()
-    rows = db.execute(select(ranked).order_by(ranked.c.score.desc(), ranked.c.display_name, ranked.c.learner_id)
-        .offset(offset).limit(limit + 1)).mappings().all()
-    mine = db.execute(select(ranked).where(ranked.c.learner_id == actor.id)).mappings().one_or_none()
+    name_count = func.count().over(partition_by=func.lower(func.substr(func.trim(scores.c.display_name), 1, 80))) if course_id is not None else literal(1)
+    ranked = select(
+        scores,
+        func.dense_rank().over(order_by=scores.c.score.desc()).label('rank'),
+        name_count.label('name_count'),
+    ).where(scores.c.score != 0).cte('ranked')
+    page = select(ranked).order_by(ranked.c.score.desc(), ranked.c.display_name, ranked.c.learner_id).offset(offset).limit(limit + 1).subquery()
+    page_and_mine = select(page, literal(False).label('personal')).union_all(
+        select(ranked, literal(True).label('personal')).where(ranked.c.learner_id == actor.id)
+    ).subquery()
+    results = db.execute(select(page_and_mine).order_by(page_and_mine.c.personal,
+        page_and_mine.c.score.desc(), page_and_mine.c.display_name, page_and_mine.c.learner_id)).mappings().all()
+    rows = [row for row in results if not row['personal']]
+    mine = next((row for row in results if row['personal']), None)
+    if bucket_ranking:
+        # The global ranking comes from wallet balances. Read the ledger only
+        # for the displayed learners and the caller's own earnings summary.
+        earned_ids = {row['learner_id'] for row in rows[:limit]}
+        if actor.display_name is not None and '@' not in actor.display_name and (actor.user_id is not None or actor.is_demo):
+            earned_ids.add(actor.id)
+        earned_by_learner = dict(db.execute(positive_earnings.where(m.CoinTransaction.learner_id.in_(earned_ids))
+            .group_by(m.CoinTransaction.learner_id)).all()) if earned_ids else {}
+        my_earned = earned_by_learner.get(actor.id, 0)
+    else:
+        earned_by_learner = {row['learner_id']: row['score'] for row in rows[:limit]}
+        my_earned = mine['score'] if mine else 0
     # Opaque recipient tokens preserve the existing selected-course permission checks.
     import secrets, hashlib
     # Fetch image availability/version only for the visible page. No artwork,
@@ -406,14 +436,14 @@ def leaderboard(db, actor, course_id, limit, offset, period='overall', timezone_
                 challenger_id=actor.id, recipient_id=row['learner_id'], course_id=course_id,
                 expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
         items.append({'display_name': public_name(SimpleNamespace(display_name=row['display_name'])),
-            'rank': row['rank'], 'score': row['score'], 'earned': row['earned'], 'level': level(row['lifetime_earned'])['name'],
+            'rank': row['rank'], 'score': row['score'], 'earned': earned_by_learner.get(row['learner_id'], 0), 'level': level(row['lifetime_earned'])['name'],
             'match_label': row['challenge_label'] if row['name_count'] > 1 and not me else None,
             'is_me': me, 'recipient_token': token, 'profile_key': row['profile_key'] if not row['is_demo'] else None})
         items[-1]['is_demo'] = row['is_demo']
         version = versions.get(row['learner_id']) if row['learner_id'] not in hidden else None
         nonce = hashlib.sha256(version.isoformat().encode()).hexdigest()[:12] if version else None
         items[-1]['avatar_url'] = f'/api/v1/learner-profiles/{row["profile_key"]}/avatar?v={nonce}' if nonce else None
-    return {'items': items, 'my_rank': mine['rank'] if mine else None, 'my_earned': mine['earned'] if mine else 0,
+    return {'items': items, 'my_rank': mine['rank'] if mine else None, 'my_earned': my_earned,
         'metric': 'available_balance' if bucket_ranking else 'earned', 'my_score': mine['score'] if mine else 0,
         'period': period, 'course_id': course_id, 'scope': 'course' if course_id is not None else 'all_courses',
         'date': day.isoformat() if period == 'daily' else None, 'timezone': timezone_name,

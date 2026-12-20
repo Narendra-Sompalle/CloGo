@@ -6,7 +6,7 @@ import './premium-subscription.css'
 
 const cash = (minor: number | null, currency: string) => minor == null ? 'Price not set' : new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(minor / 100)
 const date = (value: string | null) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : '—'
-const planName = (code: UserSubscription['plan_code']) => code === 'yearly' ? 'Yearly plan' : code === 'monthly' ? 'Monthly plan' : 'Cloud Learning Premium'
+const planName = (code: UserSubscription['plan_code']) => code === 'yearly' ? 'Yearly plan' : code === 'monthly' ? 'Monthly plan' : 'CloGo Premium'
 const amount = (subscription: UserSubscription) =>
   subscription.billing_amount_minor != null && subscription.billing_currency
     ? cash(subscription.billing_amount_minor, subscription.billing_currency) : null
@@ -27,6 +27,7 @@ export default function PremiumSubscription({ onBack, returnToReview, onSubscrip
   const [selected, setSelected] = useState<'monthly' | 'yearly'>('monthly')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const premiumActive = current === undefined ? undefined : current?.premium_active === true
@@ -41,6 +42,8 @@ export default function PremiumSubscription({ onBack, returnToReview, onSubscrip
 
   useEffect(() => {
     let active = true
+    setLoading(true)
+    setError('')
     const load = async () => {
       try {
         const subscription = await refresh()
@@ -50,7 +53,7 @@ export default function PremiumSubscription({ onBack, returnToReview, onSubscrip
     }
     void load()
     return () => { active = false }
-  }, [refresh])
+  }, [refresh, loadAttempt])
 
   useEffect(() => {
     if (premiumActive !== undefined) onSubscriptionChanged()
@@ -169,13 +172,15 @@ export default function PremiumSubscription({ onBack, returnToReview, onSubscrip
   return <main className="premium-page subscription-page">
     <div className="premium-wrap">
       <button className="premium-back" onClick={onBack}><ArrowLeft size={17}/> Back to learning</button>
-      {loading ? <div className="premium-message" role="status"><LoaderCircle className="spin"/> Loading your subscription…</div> : current === undefined ? errorMessage : <>
-        <header className="premium-management-heading"><h1>Upgrade to Premium</h1><p>Current plan <strong>Free</strong></p></header>
+        <header className="premium-management-heading"><h1>{current === undefined ? 'Subscription plans' : 'Upgrade to Premium'}</h1>{current !== undefined && <p>Current plan <strong>Free</strong></p>}</header>
         {noticeMessage}
         {errorMessage}
         <div className="subscription-layout">
           <section className="subscription-card premium-checkout" aria-labelledby="checkout-title">
             <h2 id="checkout-title">{testPayment ? 'Test checkout complete' : pending ? 'Checkout pending' : current ? 'Subscription renewal' : 'Choose a billing period'}</h2>
+            {loading ? <div className="premium-message" role="status"><LoaderCircle className="spin"/> Loading your subscription…</div> : current === undefined ? (
+              <button className="premium-subscribe" type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Try again</button>
+            ) : <>
             {checkoutMode === 'test' && <p className="subscription-test-note">
               <FlaskConical size={16}/> Razorpay is in Test Mode. Your account stays Free after a test payment.
             </p>}
@@ -206,25 +211,65 @@ export default function PremiumSubscription({ onBack, returnToReview, onSubscrip
               </button>}
             </div>
             {canStartCheckout && checkoutMode === 'live' && <p className="subscription-renewal-note">Renews automatically. Cancel anytime.</p>}
+            </>}
           </section>
           <section className="subscription-card" aria-labelledby="compare-title">
             <h2 id="compare-title">Compare plans</h2>
             <table className="subscription-comparison">
               <thead><tr><th scope="col">Feature</th><th scope="col">Free</th><th scope="col">Premium</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Daily AI reading</th><td>{allowances ? tokenLabel(allowances.free_reading_tokens) : 'Standard allowance'}</td><td>{allowances ? tokenLabel(allowances.premium_reading_tokens) : 'Higher allowance'}</td></tr>
-                <tr><th scope="row">Official answers and AI explanations</th><td>—</td><td>{allowances ? `${tokenLabel(allowances.premium_review_tokens)} for AI per day` : 'Included'}</td></tr>
-                <tr><th scope="row">Test history and score comparisons</th><td>—</td><td>Included</td></tr>
-                <tr><th scope="row">Custom AI cartoons</th><td>—</td><td>{allowances ? `${allowances.premium_cartoon_generations} per day` : 'Included'}</td></tr>
+                <tr>
+                  <th scope="row">Exam dump PDFs</th>
+                  <td>Free downloads or a one-time purchase</td>
+                  <td>Included or a lower one-time price</td>
+                </tr>
+                <tr>
+                  <th scope="row">Daily AI lesson help</th>
+                  <td>{allowances ? tokenLabel(allowances.free_reading_tokens) : 'Standard allowance'}</td>
+                  <td>{allowances ? tokenLabel(allowances.premium_reading_tokens) : 'Higher allowance'}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Answer keys and question review</th>
+                  <td>—</td>
+                  <td>Included</td>
+                </tr>
+                <tr>
+                  <th scope="row">AI explanations for quiz and exam answers</th>
+                  <td>—</td>
+                  <td>{allowances ? `${tokenLabel(allowances.premium_review_tokens)} per day` : 'Included'}</td>
+                </tr>
+                <tr>
+                  <th scope="row">Saved test history and score comparisons</th>
+                  <td>—</td>
+                  <td>Included</td>
+                </tr>
+                <tr>
+                  <th scope="row">Custom AI cartoons</th>
+                  <td>—</td>
+                  <td>{allowances ? `${allowances.premium_cartoon_generations} per day` : 'Included'}</td>
+                </tr>
               </tbody>
             </table>
+            <p className="subscription-dump-note">
+              PDF prices vary by exam. You can download purchased PDFs again from the same account. <a href="/practice-arena">Browse Practice Exams</a>
+            </p>
+            <section className="subscription-shared-benefits" aria-labelledby="shared-benefits-title">
+              <h3 id="shared-benefits-title">Included in both plans</h3>
+              <ul>
+                <li>Courses, quizzes, and offline lesson downloads</li>
+                <li>Practice Exams, retakes, and available score summaries</li>
+                <li>Certification roadmaps and progress tracking</li>
+                <li>Final exams and course certificates when eligible</li>
+                <li>Community, challenges, XP, and leaderboards</li>
+                <li>Selfie avatars and learning road themes</li>
+              </ul>
+            </section>
           </section>
         </div>
         {historyRows.length > 0 && <details className="subscription-card premium-billing-history subscription-past">
           <summary>Subscription history</summary>
           <div className="premium-history">{historyRows}</div>
         </details>}
-      </>}
     </div>
   </main>
 }

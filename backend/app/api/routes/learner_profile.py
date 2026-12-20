@@ -389,16 +389,16 @@ def certificate_share_card(opaque_token: str, db: Session = Depends(get_db), req
     """The same certificate artwork, with an anonymous token-scoped crawler image."""
     snapshot = read_progress_share(opaque_token, db)
     title = escape(str(snapshot.get("course_title", "Course completion")))
-    name = escape(str(snapshot.get("learner_display_name", "A Cloudpath learner")))
+    name = escape(str(snapshot.get("learner_display_name", "A CloGo learner")))
     base = settings.public_certificate_base_url.rstrip("/") or (str(request.base_url).rstrip("/") if request else "")
     url = escape(base + f"/api/v1/public/progress-shares/{opaque_token}/card", quote=True)
     image = escape(base + f"/api/v1/public/progress-shares/{opaque_token}/image.png", quote=True)
     details = ' · '.join(escape(str(value)) for value in snapshot.values())
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · Cloudpath certificate</title>
-<meta property="og:title" content="{title} · Cloudpath certificate">
-<meta property="og:description" content="{name} completed a course on Cloudpath.">
+<title>{title} · CloGo certificate</title>
+<meta property="og:title" content="{title} · CloGo certificate">
+<meta property="og:description" content="{name} completed a course on CloGo.">
 <meta property="og:type" content="website"><meta property="og:url" content="{url}">
 <meta property="og:image" content="{image}"><meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="860">

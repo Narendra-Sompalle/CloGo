@@ -18,6 +18,7 @@ from app.core.logging import configure_logging
 from app.database.session import engine, SessionLocal
 from app.services.challenge_expiry import run_expiry_worker
 from app.services.exam_sessions import run_exam_expiry_worker
+from app.services.exam_dumps import run_guest_dump_delivery
 from app.services.level_rewards import apply_due_expiries_and_reminders
 from app.services.subscriptions import expire_due_subscriptions
 
@@ -29,6 +30,7 @@ async def lifespan(app: FastAPI):
     worker = asyncio.create_task(run_expiry_worker(SessionLocal)) if settings.public_writes_enabled else None
     reward_worker = asyncio.create_task(_run_reward_expiry_worker()) if settings.public_writes_enabled else None
     exam_worker = asyncio.create_task(run_exam_expiry_worker(SessionLocal)) if settings.public_writes_enabled else None
+    dump_worker = asyncio.create_task(run_guest_dump_delivery(SessionLocal)) if settings.public_writes_enabled else None
     try:
         yield
     finally:
@@ -36,7 +38,7 @@ async def lifespan(app: FastAPI):
             worker.cancel()
             with suppress(asyncio.CancelledError):
                 await worker
-        for task in (reward_worker, exam_worker):
+        for task in (reward_worker, exam_worker, dump_worker):
             if task:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -46,7 +48,7 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     application = FastAPI(
-        title="Cloudpath Learning API",
+        title="CloGo API",
         version="1.0.0",
         description="Learning catalog, authenticated learner data, quizzes, exams, and quiz generation.",
         lifespan=lifespan,

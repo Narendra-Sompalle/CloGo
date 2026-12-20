@@ -4,8 +4,9 @@ from datetime import datetime, timezone
 import random
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app import models as m
@@ -15,6 +16,8 @@ from app.core.config import settings
 from app.models.exam_dumps import ExamDump
 from app.services.challenge_practice import public_question
 from app.services.exam_sessions import lock_exam_session, save_exam_checkpoint, start_exam_session, submission_payload
+from app.services.course_preview import guest_network_key
+from app.services.guest_browser import guest_browser_key
 from app.services.subscriptions import premium_expiry, require_premium
 from app.services.practice_bank import _questions_for_set, _published_sets_for_exam, _valid_question_options, _valid_yes_no_question, _valid_structured_question
 from app.schemas.practice_tests import (
@@ -30,6 +33,7 @@ from app.schemas.practice_tests import (
 )
 
 router = APIRouter()
+GUEST_TEST_SIZE = 50
 
 
 def _exam_course_is_available(db: Session, exam: m.CertificationExam) -> bool:
@@ -163,7 +167,7 @@ def get_exam_question_bank(
 def _choose_question_bank(
     db: Session,
     payload: PracticeTestStartRequest,
-    learner_id: uuid.UUID,
+    learner_id: uuid.UUID | None,
 ):
     if payload.mode == "exam":
         exam = db.get(m.CertificationExam, payload.exam_id)
@@ -227,6 +231,12 @@ def _choose_question_bank(
 
     if not candidates:
         raise HTTPException(422, "No published question bank is available")
+    if learner_id is None:
+        for question_set, questions in candidates:
+            if questions:
+                first_test_size = GUEST_TEST_SIZE if len(questions) >= 2 * GUEST_TEST_SIZE else len(questions)
+                return question_set, questions[:first_test_size]
+        raise HTTPException(422, "No published questions are available for this test")
     requested_end = payload.question_offset + payload.question_count
     eligible = [
         candidate for candidate in candidates
@@ -262,6 +272,13 @@ def start_practice_test(
 ):
     write_enabled()
     learner_or_404(db, learner_id)
+    return _start_practice_attempt(db, payload, learner_id)
+
+
+def _start_practice_attempt(
+    db: Session, payload: PracticeTestStartRequest, learner_id: uuid.UUID | None,
+    *, network: str | None = None, browser: str | None = None,
+):
     question_set, selected = _choose_question_bank(db, payload, learner_id)
     if payload.learning_path_id:
         enrollment = db.get(m.LearnerPath, (learner_id, payload.learning_path_id))
@@ -269,6 +286,8 @@ def start_practice_test(
             enrollment.last_activity_at = datetime.now(timezone.utc)
     attempt = m.PracticeTestAttempt(
         learner_id=learner_id,
+        guest_network_key=network,
+        guest_browser_key=browser,
         mode=payload.mode,
         learning_path_id=payload.learning_path_id,
         exam_id=payload.exam_id,
@@ -345,6 +364,75 @@ def start_practice_test(
         total_questions=len(selected),
         questions=response_questions,
     )
+
+
+def _guest_exam_used(db: Session, network: str, browser: str) -> bool:
+    return db.scalar(select(m.PracticeTestAttempt.id).where(or_(
+        m.PracticeTestAttempt.guest_network_key == network,
+        m.PracticeTestAttempt.guest_browser_key == browser,
+    )).limit(1)) is not None
+
+
+def _guest_exam_limit() -> HTTPException:
+    return HTTPException(403, {"code": "guest_practice_limit", "message": "Sign in to take another practice exam."})
+
+
+@router.get("/api/v1/public/practice/availability", tags=["practice-tests"])
+def guest_practice_availability(request: Request, response: Response, db: Session = Depends(get_db)):
+    browser = guest_browser_key(request, response)
+    network = guest_network_key(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"available": bool(
+        network and browser and settings.public_writes_enabled and not _guest_exam_used(db, network, browser)
+    )}
+
+
+@router.post("/api/v1/public/practice/{exam_id}/start", tags=["practice-tests"], status_code=201,
+             response_model=PracticeTestStartResponse)
+def start_guest_practice(exam_id: uuid.UUID, request: Request, response: Response, db: Session = Depends(get_db)):
+    write_enabled()
+    browser = guest_browser_key(request)
+    network = guest_network_key(request)
+    if not browser or not network:
+        raise HTTPException(403, "Open Practice Exams in your browser before starting the guest test.")
+    if _guest_exam_used(db, network, browser):
+        raise _guest_exam_limit()
+    payload = PracticeTestStartRequest(mode="exam", exam_id=exam_id, question_count=GUEST_TEST_SIZE, supervised=True)
+    try:
+        attempt = _start_practice_attempt(db, payload, None, network=network, browser=browser)
+    except IntegrityError:
+        db.rollback()
+        if _guest_exam_used(db, network, browser):
+            raise _guest_exam_limit() from None
+        raise
+    response.headers["Cache-Control"] = "private, no-store"
+    return attempt
+
+
+def _require_guest_attempt(db: Session, request: Request, attempt_id: uuid.UUID) -> None:
+    key = guest_browser_key(request)
+    attempt = db.get(m.PracticeTestAttempt, attempt_id) if key else None
+    if attempt is None or attempt.learner_id is not None or attempt.guest_browser_key != key:
+        raise HTTPException(404, "Practice test attempt not found")
+
+
+@router.put("/api/v1/public/practice/{attempt_id}/checkpoint", tags=["practice-tests"])
+def checkpoint_guest_practice(
+    attempt_id: uuid.UUID, request: Request, payload: PracticeTestSubmitRequest, db: Session = Depends(get_db),
+):
+    write_enabled()
+    _require_guest_attempt(db, request, attempt_id)
+    return save_exam_checkpoint(db, "practice", attempt_id, payload, m.PracticeTestAttemptAnswer)
+
+
+@router.post("/api/v1/public/practice/{attempt_id}/submit", tags=["practice-tests"],
+             response_model=PracticeTestSubmitResponse)
+def submit_guest_practice(
+    attempt_id: uuid.UUID, request: Request, payload: PracticeTestSubmitRequest, db: Session = Depends(get_db),
+):
+    write_enabled()
+    _require_guest_attempt(db, request, attempt_id)
+    return _submit_practice_attempt(attempt_id, payload, None, db)
 
 
 def _submission_response(attempt: m.PracticeTestAttempt, answers, *, review: bool, summary: bool = True):
@@ -488,6 +576,10 @@ def submit_practice_test(
     db: Session = Depends(get_db),
 ):
     write_enabled()
+    return _submit_practice_attempt(attempt_id, payload, learner_id, db)
+
+
+def _submit_practice_attempt(attempt_id, payload, learner_id, db):
     exam_session = lock_exam_session(db, "practice", attempt_id)
     attempt = db.scalar(select(m.PracticeTestAttempt).where(
         m.PracticeTestAttempt.id == attempt_id).with_for_update())
@@ -499,7 +591,8 @@ def submit_practice_test(
     # omits learner_id. Explicit IDs must also match the stored owner.
     learner_id = attempt.learner_id
     payload = submission_payload(exam_session, payload)
-    premium = premium_expiry(db, learner_id) is not None
+    guest = learner_id is None
+    premium = not guest and premium_expiry(db, learner_id) is not None
     submitted = {
         item.question_id: ({"response": item.response} if item.response is not None else
             [item.selected_option_id] if item.selected_option_id is not None
@@ -529,7 +622,7 @@ def submit_practice_test(
         }
         if submitted != persisted and not (exam_session and exam_session.auto_submitted):
             raise HTTPException(409, "This practice test has already been submitted")
-        return _submission_response(attempt, answer_rows, review=premium, summary=premium)
+        return _submission_response(attempt, answer_rows, review=premium, summary=premium or guest)
     if attempt.status != "in_progress":
         raise HTTPException(409, "This practice test cannot be submitted")
 
@@ -668,22 +761,23 @@ def submit_practice_test(
         enrollment = db.get(m.LearnerPath, (learner_id, attempt.learning_path_id))
         if enrollment:
             enrollment.last_activity_at = attempt.completed_at
-    if attempt.mode == "learning":
-        label = "Completed learning practice test"
-    else:
-        exam = db.get(m.CertificationExam, attempt.exam_id)
-        label = f"Completed {exam.name}" if exam else "Completed exam practice test"
-    db.add(
-        m.LearningActivity(
-            learner_id=learner_id,
-            path_id=attempt.learning_path_id,
-            event_type="practice_test_completed",
-            label=label,
+    if not guest:
+        if attempt.mode == "learning":
+            label = "Completed learning practice test"
+        else:
+            exam = db.get(m.CertificationExam, attempt.exam_id)
+            label = f"Completed {exam.name}" if exam else "Completed exam practice test"
+        db.add(
+            m.LearningActivity(
+                learner_id=learner_id,
+                path_id=attempt.learning_path_id,
+                event_type="practice_test_completed",
+                label=label,
+            )
         )
-    )
     if exam_session:
         exam_session.closed = True
         exam_session.answers = []
     db.commit()
     return _submission_response(attempt, answer_rows, review=premium,
-                                summary=premium or attempt.total_questions > 1)
+                                summary=premium or guest or attempt.total_questions > 1)

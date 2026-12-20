@@ -3,7 +3,7 @@ import type { QuestionResponse } from './PracticeTest'
 
 export const QUIZ_CHALLENGE_STAKE = 25
 export type SharedChallengeCourse = { id: string; name: string; status: 'in_progress' | 'completed'; opponent_status: 'in_progress' | 'completed'; selection_token: string }
-export type ChallengePerson = { selection_token: string; selection_key?: string; display_name: string; match_label: string | null; xp?: number; available_xp?: number; challenge_eligible?: boolean; required_xp?: number; avatar_url?: string | null; status?: 'active' | 'offline'; last_seen_at?: string | null; shared_courses?: SharedChallengeCourse[] }
+export type ChallengePerson = { selection_token: string; selection_key?: string; display_name: string; match_label: string | null; xp?: number; total_xp?: number; available_xp?: number; challenge_eligible?: boolean; required_xp?: number; avatar_url?: string | null; status?: 'active' | 'offline'; last_seen_at?: string | null; shared_courses?: SharedChallengeCourse[] }
 export type ActiveChallengeUsers = { users: ChallengePerson[]; has_more?: boolean; can_challenge: boolean; available_xp: number; challenge_block_reason: string | null; observed_at?: string }
 export type ChallengeCourse = { id: string; name: string; my_match_label: string; status?: 'in_progress' | 'completed' }
 export type ChallengeBlock = { challenge_id: string; display_name: string; match_label: string | null; course_name: string }
