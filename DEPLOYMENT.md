@@ -22,6 +22,11 @@ installed and Gemini REST otherwise. Explicit overrides are `adk` and `rest`.
 `GET /api/health` reports the selection. `GET /health/ready` checks PostgreSQL.
 The Docker images use the injected `PORT` or default to 8080.
 
+`APP_PROFILE=auto` selects `full` on standard Python and `edge` on Workers
+and Pyodide. `full` registers all routers and starts the configured background
+jobs. `edge` loads route groups as matching requests arrive and leaves
+background jobs to the Linux service.
+
 ## Cloudflare
 
 The Python Worker project is named `cloud-learn`, matching
@@ -35,32 +40,36 @@ through the `PYTHON_API` service binding.
 | React on Pages | `frontend` | `npm ci && npm run build` | `npx wrangler pages deploy dist --config wrangler.pages.jsonc` |
 
 For Python Worker Git Builds, set build variable `SKIP_DEPENDENCY_INSTALL=1`.
-Pywrangler installs the base dependencies and locks the Worker wheels in
-`backend/pylock.toml`. Wrangler stages only `worker.py`. This keeps FastAPI,
-the complete SQLAlchemy model registry, and Linux packages out of the
-Python startup snapshot. From `backend/`, run `uv run pywrangler dev` to
-start the Worker locally.
+Pywrangler installs the Worker dependencies from `backend/pylock.toml`.
+Wrangler stages the shared backend source with `worker.py`. The snapshot
+loads the Workers SDK and liveness handler. FastAPI loads on the first
+application request, and the ORM registry loads with the first
+database-backed route group. From `backend/`, run `uv run pywrangler dev`
+to start the Worker locally.
 
 | Routes | Where they run |
 | --- | --- |
 | `/api/health`, `/health/live` | Python Worker. |
-| `/health/ready` | Linux origin when the frontend gateway has `API_ORIGIN`; otherwise the Python Worker uses Hyperdrive or forwards to its own `API_ORIGIN`. |
-| Catalog and preview, all AI and Gemini routes, accounts/OAuth, payments, certificates, PDFs, and media | Linux FastAPI service. |
+| `/health/ready` | Python Worker with Hyperdrive, or Linux when the request is routed to the origin. |
+| Catalog, learning data, and other compatible routes | Shared FastAPI handlers on the Worker with Hyperdrive. |
+| Auth and invitations, AI generation and guest previews, payment operations, exam dumps, PDF and image rendering, file-backed media, and API docs | Full-profile FastAPI service via `API_ORIGIN`. |
 
-Set `API_ORIGIN` to the Linux backend's HTTPS origin. Set it on the React
-Worker or Pages project so requests can go straight to Linux. For clients
-that use the Python Worker URL directly, also set it on `cloud-learn` so
-that Worker can forward their existing API paths. Leave `VITE_API_BASE_URL`
-empty when serving the React app through this gateway. Configure
-`GEMINI_API_KEY`, `AI_RUNTIME`, and `DATABASE_URL` on the Linux service.
-On Pages Git builds, set output directory `dist` and configure
-`PYTHON_API` and `API_ORIGIN` in the Pages dashboard.
+Set `API_ORIGIN` on `cloud-learn` to the HTTPS origin running the same
+`backend/` in full mode. Configure CORS for the frontend on both services.
+Leave `API_ORIGIN` unset on the React Worker or Pages project to route API
+traffic through `PYTHON_API` and use edge route loading. If you set
+`API_ORIGIN` on the frontend gateway, it sends application requests
+straight to Linux. Leave `VITE_API_BASE_URL` empty when serving the React
+app through this gateway. Configure `GEMINI_API_KEY`, `AI_RUNTIME`, and
+`DATABASE_URL` on the Linux service. For Pages Git builds, set the output
+directory to `dist` and configure `PYTHON_API` in the Pages dashboard.
 
-To have the Python Worker check Neon itself, create a Hyperdrive configuration
+To run database-backed routes on the Python Worker, create a Hyperdrive configuration
 with a direct Neon endpoint and a role that can connect to the database.
 Disable query caching and add the configuration ID as `HYPERDRIVE` in
-`backend/wrangler.jsonc`. Hyperdrive manages the credentials. You can also
-forward the readiness check to Linux without provisioning Hyperdrive.
+`backend/wrangler.jsonc`. Hyperdrive manages the credentials. With
+`API_ORIGIN` configured and no Hyperdrive binding, the Python Worker forwards
+application requests and readiness to Linux.
 
 See [Python startup snapshots](https://developers.cloudflare.com/workers/languages/python/how-python-workers-work/),
 [Hyperdrive for Neon](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/neon/),

@@ -8,20 +8,19 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from app.api.middleware import register_api_middleware
-from app.api.router import api_router
+from app.api.router import EdgeFastAPI, include_full_api
 from app.core.config import settings
 from app.core.logging import configure_logging
-from app.database.session import SessionLocal, dispose_engine
 
 configure_logging(settings.log_level)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.database.session import SessionLocal, dispose_engine
+
     tasks = []
     if settings.background_jobs_enabled and settings.public_writes_enabled:
         from app.services.challenge_expiry import run_expiry_worker
@@ -46,16 +45,22 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    application = FastAPI(
+    edge = settings.runtime_profile == "edge"
+    application_type = EdgeFastAPI if edge else FastAPI
+    application = application_type(
         title="CloGo API",
         version="1.0.0",
         description="Learning catalog, authenticated learner data, quizzes, exams, and quiz generation.",
-        lifespan=lifespan,
+        lifespan=None if edge else lifespan,
     )
-    application.state.limiter = Limiter(
-        key_func=get_remote_address, default_limits=[settings.rate_limit],
-        storage_uri=settings.rate_limit_storage_uri,
-    )
+    if not edge:
+        from slowapi import Limiter
+        from slowapi.util import get_remote_address
+
+        application.state.limiter = Limiter(
+            key_func=get_remote_address, default_limits=[settings.rate_limit],
+            storage_uri=settings.rate_limit_storage_uri,
+        )
     register_api_middleware(application)
     application.add_middleware(
         CORSMiddleware,
@@ -74,7 +79,10 @@ def create_app() -> FastAPI:
             name="media",
         )
 
-    application.include_router(api_router)
+    if edge:
+        application.prepare_routes()
+    else:
+        include_full_api(application)
     if settings.web_dist_dir:
         _serve_web_application(application, Path(settings.web_dist_dir))
     return application
@@ -114,6 +122,7 @@ async def _run_reward_expiry_worker():
 
 
 def _sweep_reward_expiry():
+    from app.database.session import SessionLocal
     from app.services.level_rewards import apply_due_expiries_and_reminders
     from app.services.subscriptions import expire_due_subscriptions
 

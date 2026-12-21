@@ -15,8 +15,7 @@ from app import models as m
 from app.core.config import settings
 from app.database.session import get_db
 from app.services.auth import require_admin
-from app.api.routes.quiz_challenges import current_learner
-from app.api.dependencies import write_enabled
+from app.api.dependencies import current_learner, write_enabled
 from app.schemas.common import RequestModel
 from app.services import coins, level_rewards
 

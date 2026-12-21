@@ -1,8 +1,20 @@
+import sys
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+AppProfile = Literal["auto", "full", "edge"]
+
+
+def resolve_app_profile(profile: AppProfile = "auto") -> Literal["full", "edge"]:
+    if profile != "auto":
+        return profile
+    if sys.platform == "emscripten" or "pyodide" in sys.modules or "workers" in sys.modules:
+        return "edge"
+    return "full"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
@@ -23,6 +35,7 @@ class Settings(BaseSettings):
     rate_limit_storage_uri: str | None = None
     gemini_model_id: str = "gemini-flash-latest"
     gemini_avatar_model_id: str = "gemini-2.5-flash-image"
+    app_profile: AppProfile = "auto"
     ai_runtime: Literal["auto", "adk", "rest"] = "auto"
     port: int = Field(default=8080, ge=1, le=65535)
     google_api_key: str | None = Field(
@@ -96,6 +109,10 @@ class Settings(BaseSettings):
     )
 
     @property
+    def runtime_profile(self) -> Literal["full", "edge"]:
+        return resolve_app_profile(self.app_profile)
+
+    @property
     def cors_origins(self) -> list[str]:
         origins = []
         for value in self.cors_allowed_origins.split(","):
@@ -119,4 +136,7 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     return Settings()
 
-settings = get_settings()
+def __getattr__(name):
+    if name == "settings":
+        return get_settings()
+    raise AttributeError(name)

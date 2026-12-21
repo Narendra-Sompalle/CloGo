@@ -5,6 +5,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+from app import database
 from app.config import settings
 from app.database.base import Base
 from app.database.urls import database_url
@@ -18,6 +19,13 @@ def get_engine() -> Engine:
     global _engine
     with _engine_lock:
         if _engine is None:
+            if database.connection_factory is not None:
+                _engine = create_engine(
+                    "postgresql+pg8000://",
+                    creator=database.connection_factory,
+                    poolclass=NullPool,
+                )
+                return _engine
             url = database_url(settings.database_url)
             if url.drivername == "postgresql+pg8000":
                 _engine = create_engine(url, poolclass=NullPool)

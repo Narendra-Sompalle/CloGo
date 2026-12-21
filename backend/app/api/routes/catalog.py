@@ -9,15 +9,10 @@ from typing import Literal
 from app import models as m
 from app.services.course_concepts import course_concepts, path_memberships
 from app.database.session import get_db
-from app.api.routes.quiz_challenges import current_learner
-from app.api.dependencies import page, topic_detail, topic_details
+from app.api.dependencies import current_learner, page, topic_detail, topic_details
 from app.services.course_assets import asset_url
 from app.services.certification_roadmaps import roadmap_responses
 from app.schemas.common import RequestModel
-from app.services.course_preview import (
-    answer_guest_question, guest_network_key, guest_questions_remaining,
-    opening_page, preview_ai_available, release_guest_question, reserve_guest_question,
-)
 from app.services.catalog_visibility import (
     expired_catalog_items,
     expired_credential_condition,
@@ -137,6 +132,10 @@ class GuestPreviewQuestion(RequestModel):
 
 @router.get("/api/v1/public/courses/{path_id}/preview", tags=["catalog"])
 def public_course_preview(path_id: str, request: Request, response: Response, db: Session = Depends(get_db)):
+    from app.services.course_preview import (
+        guest_network_key, guest_questions_remaining, opening_page, preview_ai_available,
+    )
+
     course, topic = opening_page(db, path_id)
     lesson = None
     if topic is not None:
@@ -171,6 +170,11 @@ async def ask_public_course_preview(
     path_id: str, payload: GuestPreviewQuestion, request: Request, response: Response,
     db: Session = Depends(get_db),
 ):
+    from app.services.course_preview import (
+        answer_guest_question, guest_network_key, guest_questions_remaining, opening_page,
+        preview_ai_available, release_guest_question, reserve_guest_question,
+    )
+
     _, topic = opening_page(db, path_id)
     if topic is None:
         raise HTTPException(404, "This course does not have a published opening lesson.")

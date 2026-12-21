@@ -1,10 +1,11 @@
-"""Keep Cloudflare startup independent of the FastAPI application."""
+"""Serve liveness in the snapshot and load FastAPI on the first API request."""
 
 from workers import Response, WorkerEntrypoint
 
 
 HEALTH_PATHS = {"/api/health", "/health/live", "/health/ready"}
 _database_lock = None
+_application = None
 
 
 def _error(code, message, status=503, headers=None):
@@ -52,6 +53,87 @@ async def _database_ready(binding):
             cursor.fetchone()
 
 
+def _load_application(env):
+    import os
+
+    from anyio import to_thread
+    from pydantic import AliasChoices
+
+    from app.config import Settings
+
+    # Workers exposes configuration as bindings. Only copy values accepted
+    # by the application's existing settings model.
+    for name, field in Settings.model_fields.items():
+        alias = field.validation_alias
+        keys = alias.choices if isinstance(alias, AliasChoices) else [name.upper()]
+        for key in keys:
+            value = getattr(env, key, None)
+            if isinstance(value, str):
+                os.environ[key] = value
+    os.environ["STORAGE_PROVIDER"] = "disabled"
+
+    async def run_inline(func, *args, limiter=None, **options):
+        # Starlette uses AnyIO for synchronous routes and generator dependencies.
+        # Workerd provides synchronous sockets via JSPI, but has no Python threads.
+        if limiter is None:
+            return func(*args)
+        async with limiter:
+            return func(*args)
+
+    to_thread.run_sync = run_inline
+
+    binding = getattr(env, "HYPERDRIVE", None)
+    if binding is not None:
+        from app import database
+
+        # Retain plain values in the isolate. Open a new Hyperdrive socket in
+        # the request that needs it, and let Hyperdrive manage TLS to Neon.
+        host, port = binding.host, int(binding.port)
+        user, password, dbname = binding.user, binding.password, binding.database
+
+        def connect():
+            from pg8000 import dbapi
+
+            return dbapi.connect(
+                host=host, port=port, user=user, password=password, database=dbname,
+                ssl_context=False, timeout=5,
+            )
+
+        database.connection_factory = connect
+        # Synchronous Hyperdrive calls can yield through the JS socket API.
+        os.environ["DATABASE_POOL_SIZE"] = "1"
+        os.environ["DATABASE_MAX_OVERFLOW"] = "0"
+
+    from app.main import app
+
+    return app
+
+
+def _requires_origin(path):
+    from re import fullmatch
+
+    # These endpoints use the Linux rate limiter, native rendering, persistent
+    # media, or outbound clients which are unavailable in the Worker runtime.
+    patterns = (
+        r"/(?:openapi\.json|docs(?:/oauth2-redirect)?|redoc)",
+        r"/media(?:/.*)?",
+        r"/api/v1/(?:auth|course-assets|topic-media)(?:/.*)?",
+        r"/api/v1/content/(?:assets/.*|paths/[^/]+/assets|topics/[^/]+/pdf-source)",
+        r"/api/v1/content/certificates/(?:inspect-zip|onboard|[^/]+/(?:onboard|dump))",
+        r"/api/v1/public/progress-shares/[^/]+/image\.png",
+        r"/api/v1/admin/administrators(?:/.*)?",
+        r"/api/v1/learners/[^/]+/(?:certificates/[^/]+/(?:download|image\.png)|paths/[^/]+/completion)",
+        r"/api/v1/learners/[^/]+/ai-usage/top-ups/checkout",
+        r"/api/v1/final-exams/[^/]+/submit",
+        r"/api/v1/(?:public/)?exams/[^/]+/dump(?:/.*)?",
+        r"/api/v1/public/purchased-dump/download",
+        r"/api/v1/public/courses/[^/]+/preview(?:/ask)?",
+        r"/api/v1/(?:ai/(?:quizzes|tutor|cartoon-sprite)|.*/explain)",
+        r"/api/(?:v1/)?(?:(?:admin/)?payments|webhooks)(?:/.*)?",
+    )
+    return any(fullmatch(pattern, path.rstrip("/")) for pattern in patterns)
+
+
 async def _forward(request, incoming, env):
     from js import Object, Request, URL, fetch
     from pyodide.ffi import JsException, to_js
@@ -79,12 +161,24 @@ async def _forward(request, incoming, env):
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
+        global _application
+
+        from urllib.parse import unquote
+
         from js import URL
 
         incoming = URL.new(request.url)
-        path = incoming.pathname
+        path = unquote(incoming.pathname)
         if path not in HEALTH_PATHS:
-            return await _forward(request, incoming, self.env)
+            binding = getattr(self.env, "HYPERDRIVE", None)
+            origin = getattr(self.env, "API_ORIGIN", None)
+            if _requires_origin(path) or (origin and binding is None):
+                return await _forward(request, incoming, self.env)
+            from workers import asgi
+
+            if _application is None:
+                _application = _load_application(self.env)
+            return await asgi.fetch(_application, request, self.env, self.ctx)
 
         headers = _health_headers(request, self.env)
         if request.method == "OPTIONS":
