@@ -1352,21 +1352,8 @@
 .adventure-app .catalog-course-logo.has-image {
   background: #fff;
 }
-.adventure-app .catalog-card-badges {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  min-width: 0;
+.adventure-app .catalog-card .level-pill {
   margin-top: 2px;
-}
-.adventure-app .catalog-card-badges .level-pill {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.adventure-app .catalog-card .level-pill.catalog-code-pill {
-  color: var(--cp-accent);
-  font-weight: 700;
 }
 .adventure-app .catalog-card-footer {
   display: flex;

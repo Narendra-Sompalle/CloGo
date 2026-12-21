@@ -1,12 +1,12 @@
 """PDF extraction for onboarding; the uploaded bytes are never persisted."""
 from io import BytesIO
 
+from pypdf import PdfReader
+
 
 def extract_pdf_text(data: bytes) -> str:
     if not data.startswith(b"%PDF-"):
         raise ValueError("File does not have a valid PDF signature")
-    from pypdf import PdfReader
-
     try:
         reader = PdfReader(BytesIO(data), strict=True)
         text = "\n\n".join((page.extract_text() or "") for page in reader.pages).strip()

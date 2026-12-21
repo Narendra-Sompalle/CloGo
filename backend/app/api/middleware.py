@@ -2,11 +2,12 @@
 
 import asyncio
 import re
-import sys
 import structlog
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from sqlalchemy.exc import TimeoutError as DatabaseTimeout
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import settings
@@ -62,7 +63,11 @@ async def protect_cookie_writes(request: Request, call_next):
         return await call_next(request)
     if request.method not in {"GET", "HEAD", "OPTIONS", "TRACE"}:
         origin = request.headers.get("origin")
-        allowed = settings.cors_origins
+        allowed = {
+            value.strip().rstrip("/")
+            for value in settings.cors_allowed_origins.split(",")
+            if value.strip()
+        }
         local_origin = bool(origin and re.fullmatch(
             r"https?://(localhost|127\.0\.0\.1)(:\d+)?", origin
         ))
@@ -132,7 +137,7 @@ async def unexpected_error(request: Request, exc: Exception):
     )
 
 
-async def rate_limit_error(request: Request, exc: Exception):
+async def rate_limit_error(request: Request, exc: RateLimitExceeded):
     return JSONResponse(
         status_code=429,
         content=ErrorResponse(
@@ -156,6 +161,10 @@ def _database_busy_response(path: str) -> JSONResponse:
     )
 
 
+async def database_busy(request: Request, exc: DatabaseTimeout):
+    return _database_busy_response(request.url.path)
+
+
 class DatabaseAdmissionMiddleware:
     def __init__(self, app: ASGIApp, *, limit: int, timeout: float):
         self.app = app
@@ -177,35 +186,20 @@ class DatabaseAdmissionMiddleware:
             return
 
         released = False
-        started = False
 
         async def send_response(message: Message) -> None:
-            nonlocal released, started
-            if message['type'] == 'http.response.start':
-                started = True
-                if any(
-                    key == b'content-type' and value.startswith(b'text/event-stream')
-                    for key, value in message.get('headers', ())
-                ):
-                    # SSE handlers end their initial transaction before streaming.
-                    self.slots.release()
-                    released = True
+            nonlocal released
+            if message['type'] == 'http.response.start' and any(
+                key == b'content-type' and value.startswith(b'text/event-stream')
+                for key, value in message.get('headers', ())
+            ):
+                # SSE handlers end their initial transaction before streaming.
+                self.slots.release()
+                released = True
             await send(message)
 
         try:
             await self.app(scope, receive, send_response)
-        except Exception as exc:
-            if started:
-                raise
-            db_exceptions = sys.modules.get("sqlalchemy.exc")
-            rate_exceptions = sys.modules.get("slowapi.errors")
-            if db_exceptions is not None and isinstance(exc, db_exceptions.TimeoutError):
-                response = _database_busy_response(scope["path"])
-            elif rate_exceptions is not None and isinstance(exc, rate_exceptions.RateLimitExceeded):
-                response = await rate_limit_error(Request(scope), exc)
-            else:
-                raise
-            await response(scope, receive, send)
         finally:
             if not released:
                 self.slots.release()
@@ -220,12 +214,5 @@ def register_api_middleware(app: FastAPI) -> None:
     app.add_exception_handler(HTTPException, http_error)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_exception_handler(Exception, unexpected_error)
-    if settings.runtime_profile == "full":
-        from slowapi.errors import RateLimitExceeded
-        from sqlalchemy.exc import TimeoutError as DatabaseTimeout
-
-        async def database_busy(request: Request, exc: Exception):
-            return _database_busy_response(request.url.path)
-
-        app.add_exception_handler(DatabaseTimeout, database_busy)
-        app.add_exception_handler(RateLimitExceeded, rate_limit_error)
+    app.add_exception_handler(RateLimitExceeded, rate_limit_error)
+    app.add_exception_handler(DatabaseTimeout, database_busy)

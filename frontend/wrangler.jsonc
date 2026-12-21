@@ -1,15 +1,11 @@
 {
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "clogo",
-  "main": "worker.js",
-  "compatibility_date": "2026-12-21",
+  "compatibility_date": "2026-12-16",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api", "/api/*", "/health/*", "/media", "/media/*"]
+    "not_found_handling": "single-page-application"
   },
-  "services": [
-    {"binding": "PYTHON_API", "service": "cloud-learn"}
-  ],
   "observability": {
     "enabled": true
   }

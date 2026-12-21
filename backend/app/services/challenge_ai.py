@@ -2,14 +2,12 @@
 import asyncio
 import json
 import uuid
-from contextlib import aclosing
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from sqlalchemy import select
 from app import models as m
 from app.core.config import settings
 from app.services import quiz_challenges as challenges
-from app.services.ai import GeminiClient
 from app.services.ai_usage import _insert_ignore, reserve_usage, settle_usage
 from app.services.challenge_practice import public_question
 from app.services.subscriptions import as_utc, require_premium
@@ -72,6 +70,8 @@ async def generate_explanation(db, actor, context, *, kind, attempt_id, question
     row.lease_until = now + timedelta(seconds=max(120, settings.ai_timeout_seconds * 3))
     db.commit()
 
+    from google import genai
+    from google.genai import types
     instructions = (
         'You are CloGo’s certification practice tutor. Explain the entire question in simple English, '
         'covering every statement and answer area in order. Explain why the supplied correct answers are right, '
@@ -82,11 +82,10 @@ async def generate_explanation(db, actor, context, *, kind, attempt_id, question
     prompt = instructions + '\nQUESTION AND SAVED RESULT:\n' + json.dumps(context, ensure_ascii=False)
     client = None
     try:
-        client = GeminiClient()
+        client = genai.Client(api_key=settings.google_api_key)
         async with asyncio.timeout(settings.ai_timeout_seconds):
-            input_tokens = await client.count_tokens(settings.gemini_model_id, prompt)
-        if input_tokens <= 0:
-            raise ValueError("Missing Gemini token count")
+            count = await client.aio.models.count_tokens(model=settings.gemini_model_id, contents=prompt)
+        input_tokens = count.total_tokens
         feature = "challenge_explanation" if kind == "challenge" else "assessment_explanation"
         event = reserve_usage(db, actor, feature, input_tokens + 4096, required_tokens=input_tokens + 1)
     except BaseException as error:
@@ -94,13 +93,14 @@ async def generate_explanation(db, actor, context, *, kind, attempt_id, question
         _finish_cache(db, key, request_id)
         db.commit()
         if client is not None:
-            await _close(client)
+            await _close(client.aio)
         if isinstance(error, (HTTPException, asyncio.CancelledError)) or not isinstance(error, Exception):
             raise
         raise HTTPException(503, 'CloGo could not start the explanation. Try again.') from error
 
     async def events():
         parts = []
+        stream = None
         settled = False
         provider_input = 0
         provider_output = 0
@@ -108,17 +108,18 @@ async def generate_explanation(db, actor, context, *, kind, attempt_id, question
         try:
             yield _sse('meta', {'feature': feature})
             async with asyncio.timeout(settings.ai_timeout_seconds):
-                async with aclosing(client.stream(settings.gemini_model_id, prompt, {
-                    "temperature": 0.25,
-                    "maxOutputTokens": min(4096, event.total_tokens - input_tokens),
-                })) as stream:
-                    async for chunk in stream:
-                        provider_input = chunk.input_tokens or provider_input
-                        provider_output = chunk.output_tokens or provider_output
-                        incomplete = incomplete or chunk.truncated
-                        if chunk.text:
-                            parts.append(chunk.text)
-                            yield _sse('delta', {'text': chunk.text})
+                stream = await client.aio.models.generate_content_stream(
+                    model=settings.gemini_model_id, contents=prompt,
+                    config=types.GenerateContentConfig(temperature=0.25, max_output_tokens=min(4096, event.total_tokens - input_tokens)),
+                )
+                async for chunk in stream:
+                    metadata = getattr(chunk, 'usage_metadata', None)
+                    provider_input = getattr(metadata, 'prompt_token_count', None) or provider_input
+                    provider_output = getattr(metadata, 'candidates_token_count', None) or provider_output
+                    incomplete = incomplete or any('MAX_TOKENS' in str(getattr(item, 'finish_reason', '')) for item in getattr(chunk, 'candidates', None) or [])
+                    if chunk.text:
+                        parts.append(chunk.text)
+                        yield _sse('delta', {'text': chunk.text})
             answer = ''.join(parts).strip()
             if not answer or incomplete:
                 raise ValueError('Incomplete AI explanation')
@@ -140,7 +141,9 @@ async def generate_explanation(db, actor, context, *, kind, attempt_id, question
                 db.rollback()
                 _finish_cache(db, key, request_id)
                 settle_usage(db, event, 0, 0, settings.gemini_model_id, False)
-            await _close(client)
+            if stream is not None:
+                await _close(stream)
+            await _close(client.aio)
 
     return events()
 

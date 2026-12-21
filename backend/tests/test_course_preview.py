@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException, Request, Response
-from google import genai
 from google.genai.types import FinishReason
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -125,11 +124,13 @@ def test_guest_tutor_sends_the_published_lesson_and_requires_a_complete_answer(m
     finish_reasons = iter([FinishReason.STOP, FinishReason.MAX_TOKENS])
 
     class FakeTutor:
-        @property
-        def models(self):
+        models = None
+
+        async def __aenter__(self):
+            self.models = self
             return self
 
-        async def aclose(self):
+        async def __aexit__(self, *_):
             pass
 
         async def generate_content(self, *, model, contents, config):
@@ -140,7 +141,7 @@ def test_guest_tutor_sends_the_published_lesson_and_requires_a_complete_answer(m
             return SimpleNamespace(text="An online service rents you computing power.",
                                    candidates=[SimpleNamespace(finish_reason=next(finish_reasons))])
 
-    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(aio=FakeTutor()))
+    monkeypatch.setattr(course_preview.genai, "Client", lambda **_: SimpleNamespace(aio=FakeTutor()))
     assert asyncio.run(course_preview.answer_guest_question(topic, question)) == "An online service rents you computing power."
     with pytest.raises(HTTPException) as failure:
         asyncio.run(course_preview.answer_guest_question(topic, question))

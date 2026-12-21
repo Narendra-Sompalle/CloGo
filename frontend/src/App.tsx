@@ -398,14 +398,8 @@ function App() {
   useEffect(() => {
     const enteringLearn = learnOnline && !wasLearningOnline.current
     wasLearningOnline.current = learnOnline
-    if (!learnOnline || viewingAdmin || !learnerId) return
-    if (enteringLearn) void refreshCatalog()
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') void refreshCatalog()
-    }
-    document.addEventListener('visibilitychange', refreshWhenVisible)
-    return () => document.removeEventListener('visibilitychange', refreshWhenVisible)
-  }, [learnOnline, viewingAdmin, learnerId, refreshCatalog])
+    if (enteringLearn && learnerId) void refreshCatalog()
+  }, [learnOnline, learnerId, refreshCatalog])
   const refreshAiUsage = useCallback(async (id?: string) => {
     if (!id) return
     const request = ++aiUsageRequest.current
@@ -1017,17 +1011,7 @@ function App() {
         </div>}
         {previewCourseId && progress && <AppLoadingScreen inline message="Opening your course…" />}
         {screen === 'dashboard' && !previewCourseId && path && progress && <>{hasMyCourses && <AdventureDashboard path={path} catalog={catalog} onPath={choosePath} onResume={id => choosePath(id, true)} progress={progress} certificates={courseCertificates} error={dashboardError} onNavigate={nav} recommendations={credentialRecommendations}/>}<section id="learn-explore-catalog" className={`catalog-screen learn-explore-catalog${!hasMyCourses ? ' is-first-section' : credentialRecommendations.length ? ' has-recommendations' : ''}`}><Catalog certificates={courseCertificates} items={filtered} providers={[...new Set(catalog.map(item => item.provider))].sort()} provider={provider} level={level} search={search} setProvider={setProvider} setLevel={setLevel} setSearch={setSearch} onPath={choosePath} progress={progress} refreshing={catalogRefreshing} error={catalogError} onRetry={() => void refreshCatalog()}/></section></>}
-        {screen === 'dashboard' && !previewCourseId && progress && !path && <section id="learn-explore-catalog" className="catalog-screen empty-learning-home">
-          <PageIntro compact eyebrow="YOUR LEARNING SPACE" title={catalogRefreshing ? 'Loading courses…' : catalogError ? 'Could not load courses' : 'No courses available right now'} description={catalogError || (catalogRefreshing ? undefined : 'New courses will appear here when they are published.')} icon={BookOpen}/>
-          <div className="empty-state"><BookOpen size={28}/><h3>{catalogRefreshing ? 'Checking for courses…' : catalogError ? 'Courses are temporarily unavailable' : 'Your course list is empty'}</h3>
-            <div className="empty-learning-actions">
-              <button type="button" className="button primary" disabled={catalogRefreshing} onClick={() => void refreshCatalog()}>{catalogError ? 'Try again' : 'Refresh courses'}</button>
-              <button type="button" className="button subtle-button" onClick={() => nav('certification-paths')}>Browse certification paths <ArrowRight size={15}/></button>
-              <button type="button" className="button subtle-button" onClick={() => nav('discussions')}>Answer community questions <ArrowRight size={15}/></button>
-              <button type="button" className="text-link" onClick={() => nav('profile')}>View your profile</button>
-            </div>
-          </div>
-        </section>}
+        {screen === 'dashboard' && !previewCourseId && progress && !path && <section id="learn-explore-catalog" className="catalog-screen empty-learning-home"><PageIntro compact eyebrow="YOUR LEARNING SPACE" title={catalogRefreshing ? 'Loading courses…' : catalogError ? 'Could not load courses' : 'No courses available right now'} description={catalogError || (catalogRefreshing ? undefined : 'New courses will appear here when they are published.')} icon={BookOpen}/>{catalogError && <button type="button" className="button subtle-button" onClick={() => void refreshCatalog()}>Try again</button>}<div className="empty-state"><BookOpen size={28}/><h3>{catalogRefreshing ? 'Checking for courses…' : catalogError ? 'Courses are temporarily unavailable' : 'Your course list is empty'}</h3><div className="empty-learning-actions"><button className="button primary" onClick={() => nav('certification-paths')}>Browse certification paths <ArrowRight size={15}/></button><button className="button subtle-button" onClick={() => nav('discussions')}>Answer community questions <ArrowRight size={15}/></button><button className="text-link" onClick={() => nav('profile')}>View your profile</button></div></div></section>}
         {screen === 'certification-paths' && <CertificationPaths certifications={externalCertifications} courses={catalog} onCoursePath={choosePath}/>}
         {learningRoute && progress && (!learningPage || learningLocked) && <div className="empty-state" role="status">
           <Map size={26}/><h3>{learningLocked ? 'This stop is locked' : 'Learning page unavailable'}</h3>
@@ -1147,7 +1131,6 @@ export function Catalog({ certificates, items, providers, provider, level, searc
         {items.map(course => {
           const { topicsRead, topicCount, complete, percent } = courseProgress(course, progress, !!earnedCertificate(certificates, course.id))
           const started = !!progress && hasCourseProgress(course, progress)
-          const certificateCode = course.credentials?.find(credential => credential.code?.trim())?.code?.trim()
           const topicDurations = course.topics.map(topic => durationMinutes(topic.duration))
           const remainingDurations = topicDurations.filter((_, index) => !progress || !topicIsRead(course, course.topics[index].id, progress))
           const totalMinutes = topicDurations.every(value => value !== null)
@@ -1165,10 +1148,7 @@ export function Catalog({ certificates, items, providers, provider, level, searc
               <span className={`provider-mark large catalog-course-logo${course.imageUrl ? ' has-image' : ''}`}>
                 <CourseImage src={course.imageUrl} alt={course.imageAlt || `${course.name} logo`} fallback={<ProviderLogo provider={course.provider}/>}/>
               </span>
-              <div className="catalog-card-badges">
-                {certificateCode && <span className="level-pill catalog-code-pill">{certificateCode}</span>}
-                <span className="level-pill">{course.level}</span>
-              </div>
+              <span className="level-pill">{course.level}</span>
             </div>
             <h2>{course.name}</h2>
             {complete && <span className="course-completed-badge"><CheckCircle2 size={14}/>Completed</span>}

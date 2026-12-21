@@ -3,7 +3,7 @@
 import asyncio
 import json
 import uuid
-from contextlib import aclosing, suppress
+from contextlib import suppress
 from datetime import datetime, timezone
 
 import httpx
@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 from app import models as m
 from app.core.config import settings
 from app.schemas.chat import TopicTutorRequest
-from app.services.ai import GeminiClient, message, provider_errors
 from app.services.ai_usage import reserve_usage, settle_usage
 from app.models.learners import Learner
 from app.services.subscriptions import require_premium
@@ -55,7 +54,7 @@ async def stream_topic_tutor(db: Session, payload: TopicTutorRequest, learner: L
     if not settings.ai_generation_enabled:
         raise HTTPException(503, "AI generation is disabled")
     if not settings.google_api_key:
-        raise HTTPException(503, "Set GEMINI_API_KEY to enable the lesson tutor.")
+        raise HTTPException(503, "Set GOOGLE_API_KEY to enable the lesson tutor.")
 
     topic = db.get(m.Topic, payload.topic_id)
     path = db.get(m.CertificationPath, payload.path_id)
@@ -118,23 +117,33 @@ async def stream_topic_tutor(db: Session, payload: TopicTutorRequest, learner: L
 
     output_budget = 1200
 
-    errors = provider_errors()
+    from google import genai
+    from google.genai import errors, types
+
+    provider_errors = (errors.APIError, httpx.RequestError, TimeoutError)
     model_id = settings.gemini_model_id
     contents = [
-        message(item.content, "model" if item.role == "assistant" else "user")
+        types.Content(
+            role="model" if item.role == "assistant" else "user",
+            parts=[types.Part(text=item.content)],
+        )
         for item in payload.history[-20:]
     ]
-    contents.append(message(payload.message))
-    count_contents = [message(instructions), *contents]
-    client = GeminiClient()
+    contents.append(types.Content(role="user", parts=[types.Part(text=payload.message)]))
+    count_contents = [
+        types.Content(role="user", parts=[types.Part(text=instructions)]),
+        *contents,
+    ]
+    client = genai.Client(api_key=settings.google_api_key)
     usage_event = None
     try:
         try:
             async with asyncio.timeout(settings.ai_timeout_seconds):
-                prompt_tokens = await client.count_tokens(model_id, count_contents)
-        except errors as exc:
+                count = await client.aio.models.count_tokens(model=model_id, contents=count_contents)
+        except provider_errors as exc:
             raise _gemini_failure(exc, "count_tokens") from None
-        if prompt_tokens <= 0:
+        prompt_tokens = count.total_tokens
+        if prompt_tokens is None or prompt_tokens <= 0:
             raise _gemini_failure(ValueError("Missing tutor token count"), "count_tokens")
         usage_event = reserve_usage(
             db, learner, "lesson_tutor", prompt_tokens + output_budget,
@@ -188,7 +197,7 @@ async def stream_topic_tutor(db: Session, payload: TopicTutorRequest, learner: L
                 settle_usage(db, usage_event, 0, 0, model_id, False)
         finally:
             with suppress(Exception):
-                await client.aclose()
+                await client.aio.aclose()
         raise
 
     async def events():
@@ -199,18 +208,26 @@ async def stream_topic_tutor(db: Session, payload: TopicTutorRequest, learner: L
         try:
             yield _sse("meta", {"conversation_id": conversation_id, "run_id": run_id})
             async with asyncio.timeout(settings.ai_timeout_seconds):
-                async with aclosing(client.stream(model_id, contents, {
-                    "systemInstruction": instructions,
-                    "temperature": 0.25,
-                    "maxOutputTokens": max_output_tokens,
-                })) as stream:
-                    async for chunk in stream:
-                        provider_input_tokens = chunk.input_tokens or provider_input_tokens
-                        provider_output_tokens = chunk.output_tokens or provider_output_tokens
-                        incomplete = incomplete or chunk.truncated
-                        if chunk.text:
-                            answer_parts.append(chunk.text)
-                            yield _sse("delta", {"text": chunk.text})
+                async for chunk in await client.aio.models.generate_content_stream(
+                    model=model_id,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=instructions,
+                        temperature=0.25,
+                        max_output_tokens=max_output_tokens,
+                    ),
+                ):
+                    metadata = getattr(chunk, "usage_metadata", None)
+                    if metadata is not None:
+                        provider_input_tokens = getattr(metadata, "prompt_token_count", None) or provider_input_tokens
+                        provider_output_tokens = getattr(metadata, "candidates_token_count", None) or provider_output_tokens
+                    text = chunk.text
+                    for candidate in getattr(chunk, "candidates", None) or []:
+                        reason = str(getattr(candidate, "finish_reason", ""))
+                        incomplete = incomplete or "MAX_TOKENS" in reason
+                    if text:
+                        answer_parts.append(text)
+                        yield _sse("delta", {"text": text})
             answer = "".join(answer_parts).strip()
             if not answer:
                 raise ValueError("Gemini returned an empty answer")
@@ -237,7 +254,7 @@ async def stream_topic_tutor(db: Session, payload: TopicTutorRequest, learner: L
             settle_usage(db, usage_event, 0, 0, model_id, False)
             raise
         except Exception as exc:
-            if isinstance(exc, errors):
+            if isinstance(exc, provider_errors):
                 detail = _gemini_failure(exc, "generate_content_stream").detail
             else:
                 log.warning("tutor_stream_failed", model=model_id, error_type=type(exc).__name__)
@@ -252,6 +269,6 @@ async def stream_topic_tutor(db: Session, payload: TopicTutorRequest, learner: L
             yield _sse("error", detail)
         finally:
             with suppress(Exception):
-                await client.aclose()
+                await client.aio.aclose()
 
     return events()

@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app import models as m
-from app.api.dependencies import current_learner, write_enabled
+from app.api.dependencies import write_enabled
+from app.api.routes.quiz_challenges import current_learner
 from app.database.session import get_db
 from app.services.auth import get_current_user, require_admin
 from app.services import discussions as service

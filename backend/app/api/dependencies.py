@@ -13,13 +13,6 @@ from app.database.session import get_db
 from app.services.auth import get_current_user
 
 
-def current_learner(db: Session = Depends(get_db), user: m.CloudpathUser = Depends(get_current_user)):
-    learner = db.scalar(select(m.Learner).where(m.Learner.user_id == user.id))
-    if learner is None:
-        raise HTTPException(403, "A learner account is required")
-    return learner
-
-
 def write_enabled():
     if not settings.public_writes_enabled:
         raise HTTPException(503, "Public write endpoints are disabled")

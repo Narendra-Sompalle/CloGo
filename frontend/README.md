@@ -1,6 +1,6 @@
 # CloGo web app
 
-A learning frontend for cloud certification paths, lessons, quizzes, learner progress, and certification journeys. During local development, Vite proxies relative API requests to `VITE_API_PROXY_TARGET` (default: `http://localhost:8000`) to avoid browser CORS issues. The API docs are available at `{BASE_URL}/docs`.
+A learning frontend for cloud certification paths, lessons, quizzes, learner progress, and certification journeys. During local development, Vite proxies API requests to `VITE_API_BASE_URL` (default: `http://localhost:8000`) to avoid browser CORS issues. The API docs are available at `{BASE_URL}/docs`.
 
 ## Run locally
 
@@ -135,7 +135,7 @@ The exam's **Submit exam** action sits next to **Review Questions**. Manual subm
 
 The saved-lesson screen owns its reader stylesheet so it remains styled when opened directly or offline. Rich lesson frames fill the reader width and resize to the lesson content. Saved-list loading is distinct from the empty state, and IndexedDB writes must commit before saving reports success. Failed or aborted writes retain their error state.
 
-During development, Vite proxies `/api`, `/health`, and `/media` to the local backend. Set `VITE_API_PROXY_TARGET` to override that destination. The root Dockerfile serves the frontend and API from one origin, so leave `VITE_API_BASE_URL` empty for that deployment. Set `VITE_API_BASE_URL` at build time for a separate public API origin and configure credentialed CORS on the backend. See the [deployment guide](../DEPLOYMENT.md). The Overview dashboard calls `GET /api/v1/learners/{learner_id}/dashboard` with the browser's timezone offset, a four-day goal, and an activity limit of ten. Topic progress changes use `PUT /api/v1/learners/{learner_id}/progress/{path_id}/{topic_id}`.
+During development, Vite proxies `/api`, `/health`, and `/media` to the local backend. Set `VITE_API_PROXY_TARGET` to override that destination. The root Dockerfile serves the frontend and API from one origin, so leave `VITE_API_BASE_URL` empty for that deployment. Use a separate API origin only if the proxy, cookies, and credentialed CORS are configured for it. See the [deployment guide](../DEPLOYMENT.md). The Overview dashboard calls `GET /api/v1/learners/{learner_id}/dashboard` with the browser's timezone offset, a four-day goal, and an activity limit of ten. Topic progress changes use `PUT /api/v1/learners/{learner_id}/progress/{path_id}/{topic_id}`.
 
 The dashboard adapts the backend's `active_path_id`, `up_next`, and `revisit` records to the local sample lesson catalog. For lesson navigation, backend path and topic IDs (or topic slugs) must match local catalog IDs; backend topics that cannot be mapped remain visible as dashboard data but cannot open a local lesson. Weekly activity uses the API's Sunday-first `weekly_streak.days` order and counts, and recent `occurred_at` timestamps are formatted in the browser's local timezone. The client also exposes the activity summary and inclusive local-date activity range endpoints for future history views. API errors are read from the `{ error: { code, message, details } }` response envelope.
 

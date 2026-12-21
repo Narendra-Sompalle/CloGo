@@ -1,13 +1,7 @@
 .env
 .venv/
-.venv-dev/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 *.egg-info/
 var/
-
-.venv-workers
-.wrangler
-python_modules
-.dev.vars*

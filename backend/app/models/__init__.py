@@ -1,8 +1,4 @@
-"""Register all ORM relationships together on the first model import.
-
-Keep this registry inside database-backed route loaders in the edge profile.
-SQLAlchemy needs related models registered before it configures its mappers.
-"""
+"""SQLAlchemy ORM model registry, grouped by business domain."""
 
 from .learners import Learner, LearnerPath, LearnerCredential, TopicProgress, SavedTopic, QuizAttempt, QuizAttemptAnswer, LearnerTopicInsight, LearningActivity
 from .catalog import Provider, CertificationPath, CertificationJourney, CertificationJourneyStep, CredentialCategory, Credential, PathCredential, CredentialRecommendation, CredentialPrerequisite, CredentialPathway, CredentialPathwayStep, Topic, PathTopic, TopicTerm, TopicMedia, DocumentationLink, CertificationAsset

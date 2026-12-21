@@ -10,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models as m
-from app.config import settings
 from app.database.session import get_db
 from app.schemas.auth import (
     AcceptAdministratorInvitationRequest,
@@ -30,7 +29,7 @@ from app.schemas.auth import (
 from app.services import email_signup
 from app.services.admin_invitations import clear_invitation, invitation_token_hash
 from app.services.auth import (
-    dummy_password_hash,
+    DUMMY_PASSWORD_HASH,
     get_current_auth_session,
     get_current_user,
     hash_password,
@@ -41,7 +40,7 @@ from app.services.welcome_email import send_welcome_email
 
 router = APIRouter()
 SESSION_COOKIE = "cloudpath_session"
-signup_mail_limiter = Limiter(key_func=get_remote_address, storage_uri=settings.rate_limit_storage_uri)
+signup_mail_limiter = Limiter(key_func=get_remote_address)
 limit_signup_mail = signup_mail_limiter.shared_limit("30/minute;150/hour", scope="email-signup")
 
 
@@ -175,8 +174,7 @@ def _verify_credentials(db: Session, payload: CredentialsRequest) -> m.Cloudpath
     user = db.scalar(select(m.CloudpathUser).where(
         func.lower(m.CloudpathUser.email) == payload.email,
     ).with_for_update())
-    dummy_hash = dummy_password_hash()
-    password_hash = user.password_hash if user is not None else dummy_hash
+    password_hash = user.password_hash if user is not None else DUMMY_PASSWORD_HASH
     password_matches = verify_password(payload.password, password_hash)
     if user is None or not password_matches:
         raise HTTPException(401, "Invalid email or password")

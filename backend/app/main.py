@@ -1,4 +1,4 @@
-"""FastAPI application factory."""
+"""FastAPI application factory and process entry point."""
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
@@ -8,63 +8,62 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from app.api.middleware import register_api_middleware
-from app.api.router import EdgeFastAPI, include_full_api
+from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
+from app.database.session import engine, SessionLocal
+from app.services.challenge_expiry import run_expiry_worker
+from app.services.exam_sessions import run_exam_expiry_worker
+from app.services.exam_dumps import run_guest_dump_delivery
+from app.services.level_rewards import apply_due_expiries_and_reminders
+from app.services.subscriptions import expire_due_subscriptions
 
 configure_logging(settings.log_level)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from app.database.session import SessionLocal, dispose_engine
-
-    tasks = []
-    if settings.background_jobs_enabled and settings.public_writes_enabled:
-        from app.services.challenge_expiry import run_expiry_worker
-        from app.services.exam_dumps import run_guest_dump_delivery
-        from app.services.exam_sessions import run_exam_expiry_worker
-
-        tasks = [
-            asyncio.create_task(run_expiry_worker(SessionLocal)),
-            asyncio.create_task(_run_reward_expiry_worker()),
-            asyncio.create_task(run_exam_expiry_worker(SessionLocal)),
-            asyncio.create_task(run_guest_dump_delivery(SessionLocal)),
-        ]
+    worker = asyncio.create_task(run_expiry_worker(SessionLocal)) if settings.public_writes_enabled else None
+    reward_worker = asyncio.create_task(_run_reward_expiry_worker()) if settings.public_writes_enabled else None
+    exam_worker = asyncio.create_task(run_exam_expiry_worker(SessionLocal)) if settings.public_writes_enabled else None
+    dump_worker = asyncio.create_task(run_guest_dump_delivery(SessionLocal)) if settings.public_writes_enabled else None
     try:
         yield
     finally:
-        for task in tasks:
-            task.cancel()
-        for task in tasks:
+        if worker:
+            worker.cancel()
             with suppress(asyncio.CancelledError):
-                await task
-        dispose_engine()
+                await worker
+        for task in (reward_worker, exam_worker, dump_worker):
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+        engine.dispose()
 
 
 def create_app() -> FastAPI:
-    edge = settings.runtime_profile == "edge"
-    application_type = EdgeFastAPI if edge else FastAPI
-    application = application_type(
+    application = FastAPI(
         title="CloGo API",
         version="1.0.0",
         description="Learning catalog, authenticated learner data, quizzes, exams, and quiz generation.",
-        lifespan=None if edge else lifespan,
+        lifespan=lifespan,
     )
-    if not edge:
-        from slowapi import Limiter
-        from slowapi.util import get_remote_address
-
-        application.state.limiter = Limiter(
-            key_func=get_remote_address, default_limits=[settings.rate_limit],
-            storage_uri=settings.rate_limit_storage_uri,
-        )
+    application.state.limiter = Limiter(
+        key_func=get_remote_address, default_limits=[settings.rate_limit]
+    )
     register_api_middleware(application)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
+        allow_origins=[
+            origin.strip()
+            for origin in settings.cors_allowed_origins.split(",")
+            if origin.strip()
+        ],
         allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
         allow_credentials=True,
         allow_methods=["*"],
@@ -79,10 +78,7 @@ def create_app() -> FastAPI:
             name="media",
         )
 
-    if edge:
-        application.prepare_routes()
-    else:
-        include_full_api(application)
+    application.include_router(api_router)
     if settings.web_dist_dir:
         _serve_web_application(application, Path(settings.web_dist_dir))
     return application
@@ -122,10 +118,6 @@ async def _run_reward_expiry_worker():
 
 
 def _sweep_reward_expiry():
-    from app.database.session import SessionLocal
-    from app.services.level_rewards import apply_due_expiries_and_reminders
-    from app.services.subscriptions import expire_due_subscriptions
-
     with SessionLocal() as db:
         apply_due_expiries_and_reminders(db)
         expire_due_subscriptions(db)

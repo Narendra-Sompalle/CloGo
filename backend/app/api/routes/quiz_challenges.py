@@ -6,15 +6,22 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from app import models as m
-from app.api.dependencies import current_learner, write_enabled
+from app.api.dependencies import write_enabled
 from app.database.session import get_db
 from app.schemas.quiz_challenges import ChallengeCreate, ChallengeDecision, ChallengeSubmission, ChallengeReport
 from app.services import quiz_challenges as service
-from app.services.auth import get_current_auth_session
+from app.services.auth import get_current_user, get_current_auth_session
 from app.services.challenge_ai import explain_question
 from app.services import challenge_notifications as notification_service
 
 router = APIRouter(prefix='/api/v1/quiz-challenges', tags=['quiz-challenges'])
+
+
+def current_learner(db: Session = Depends(get_db), user: m.CloudpathUser = Depends(get_current_user)):
+    learner = db.scalar(select(m.Learner).where(m.Learner.user_id == user.id))
+    if learner is None:
+        raise HTTPException(403, 'A learner account is required')
+    return learner
 
 
 @router.get('/recommendations')

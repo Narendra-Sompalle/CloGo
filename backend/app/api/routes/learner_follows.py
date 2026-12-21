@@ -3,7 +3,8 @@ import unicodedata
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import Field, field_validator
 from sqlalchemy.orm import Session
-from app.api.dependencies import current_learner, write_enabled
+from app.api.dependencies import write_enabled
+from app.api.routes.quiz_challenges import current_learner
 from app.database.session import get_db
 from app.schemas.common import RequestModel
 from app.services import learner_follows as service

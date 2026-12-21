@@ -1,13 +1,14 @@
 """Gemini ADK agent that explains a published topic in plain English."""
 
+import asyncio
 import json
+import os
 import re
 from collections.abc import Callable
 
 from pydantic import ValidationError
 
 from app.core.config import settings
-from app.services.ai import generate_structured
 from app.schemas.ai import (
     GEMINI_TOPIC_EXPLANATION_SCHEMA,
     GeneratedTopicExplanation,
@@ -84,6 +85,18 @@ async def explain_topic(
         raise InsufficientTopicSource(
             "The topic needs more published or curated material before it can be explained."
         )
+    if not settings.google_api_key:
+        raise RuntimeError("Set GOOGLE_API_KEY to enable Gemini topic explanations.")
+
+    os.environ["GOOGLE_API_KEY"] = settings.google_api_key
+    os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "false"
+
+    from google.adk.agents import LlmAgent
+    from google.adk.runners import Runner
+    from google.adk.sessions import InMemorySessionService
+    from google.adk.agents.run_config import RunConfig, StreamingMode
+    from google.genai import types
+
     instruction = (
         "You are CloGo's plain-English topic tutor. Explain only the supplied topic, "
         "using the supplied material as the source of truth. Write for a beginner in clear, "
@@ -99,18 +112,44 @@ async def explain_topic(
         "does not answer the question, say what is missing and avoid guessing. Return only "
         "the requested JSON fields."
     )
+    agent = LlmAgent(
+        name="cloudpath_plain_language_topic_explainer",
+        model=model_id or settings.gemini_model_id,
+        instruction=instruction,
+        output_schema=GEMINI_TOPIC_EXPLANATION_SCHEMA,
+        output_key="topic_explanation",
+    )
+    sessions = InMemorySessionService()
+    await sessions.create_session(
+        app_name="cloudpath", user_id="topic-explanation", session_id="explain"
+    )
+    runner = Runner(agent=agent, app_name="cloudpath", session_service=sessions)
     prompt = json.dumps({"topic_material": source, "learner_focus": focus}, ensure_ascii=False)
-    explanation_stream = _JsonStringFieldStreamer("explanation")
 
-    def emit(raw_delta: str) -> None:
-        if on_delta is not None and (delta := explanation_stream.feed(raw_delta)):
-            on_delta(delta)
+    async def collect_result() -> str | None:
+        result = None
+        explanation_stream = _JsonStringFieldStreamer("explanation")
+        async for event in runner.run_async(
+            user_id="topic-explanation",
+            session_id="explain",
+            new_message=types.Content(
+                role="user", parts=[types.Part(text=prompt)]
+            ),
+            run_config=RunConfig(streaming_mode=StreamingMode.SSE),
+        ):
+            # ADK yields partial chunks plus one aggregated final event in SSE
+            # mode. Keep the stored response complete and validate it as before.
+            if on_delta is not None and event.partial and event.content:
+                raw_delta = "".join(part.text or "" for part in event.content.parts)
+                delta = explanation_stream.feed(raw_delta)
+                if delta:
+                    on_delta(delta)
+            if event.is_final_response() and event.content:
+                result = "".join(part.text or "" for part in event.content.parts)
+        return result
 
-    result = await generate_structured(
-        name="cloudpath_plain_language_topic_explainer", model=model_id or settings.gemini_model_id,
-        instruction=instruction, prompt=prompt, schema=GEMINI_TOPIC_EXPLANATION_SCHEMA,
-        output_key="topic_explanation", user_id="topic-explanation", session_id="explain",
-        streaming=True, on_delta=emit if on_delta is not None else None,
+    result = await asyncio.wait_for(
+        collect_result(), timeout=settings.ai_timeout_seconds
     )
     if not result:
         raise ValueError("Gemini did not return a topic explanation.")
