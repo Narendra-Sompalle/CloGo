@@ -32,6 +32,8 @@ Google, Facebook, and Apple sign-in setup, callback URLs, and account handling
 are documented in [social-login.md](docs/social-login.md). Successful first sign-in
 creates the learner profile without a separate registration form.
 
+See the [deployment guide](../DEPLOYMENT.md) for containers and the Cloudflare adapter.
+
 ## Local run
 
 ### One command (recommended)
@@ -42,9 +44,15 @@ From this folder run:
 bash scripts/dev-up.sh
 ```
 
-The script creates `.env` if needed, makes `.venv`, installs dependencies, uses the PostgreSQL URL in `.env`, migrates the schema, removes legacy synthetic exam banks and demo fixtures, then runs Uvicorn. It does not seed example content; Admin onboarding is the source of learner-facing certificates and paths. Keep this terminal open while using the API; press `Ctrl+C` to stop the API. It does not start cloud infrastructure. Set `USE_DOCKER_DB=1` only if you want PostgreSQL in a local Compose container.
+The script requires uv and Python 3.13 or newer. It creates `.env` if needed,
+installs the locked server dependencies, runs migrations, and starts Uvicorn on
+port 8000. If the existing `.venv` uses an older Python, the script uses
+`.venv-dev`. Run `npm run dev` from `frontend/` in a second terminal. Vite
+proxies API requests to the local backend.
 
-For a separately installed PostgreSQL server, make sure it is running and `DATABASE_URL` points to your local `cloudpath` database before starting the script.
+Start PostgreSQL first and point `DATABASE_URL` in `.env` at that development
+database. With a matching Compose configuration, `USE_DOCKER_DB=1 bash scripts/dev-up.sh`
+starts the PostgreSQL container and waits for readiness.
 
 Install project dependencies in the same Python environment that runs Uvicorn.
 Daily earnings requires the declared `tzdata` dependency to recognize browser
@@ -55,12 +63,11 @@ timezone database. Daily totals use local midnight in that timezone.
 
 ```sh
 cp .env.example .env
-python3 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
-pip install -e '.[dev]'
+pip install -e '.[server,dev]'
 # Ensure local PostgreSQL is running and DATABASE_URL points to it.
 python -m alembic upgrade head
-python -m scripts.remove_synthetic_data
 python -m uvicorn app.main:app --reload
 ```
 
@@ -68,9 +75,9 @@ The API is at `http://localhost:8000`; interactive OpenAPI docs are at `/docs`, 
 
 `python -m scripts.import_frontend` is an optional import of the legacy baseline catalog, provider exam catalog, journeys, and bundled topic quiz examples. It is not run during startup and will repopulate those records if run. Onboard certificates and their content through Admin for the normal V1 workflow.
 
-Synthetic demo fixtures are disabled. `scripts/dev-up.sh` removes legacy synthetic practice banks and fixed demo fixtures on startup. While no certificate has been onboarded, `python -m scripts.remove_synthetic_data` also clears the legacy unlinked course, quiz, exam, and journey catalog while preserving provider names and learner accounts. If you start Uvicorn directly, run that command once after migrations or when clearing the old baseline catalog.
+Synthetic demo fixtures are disabled. `python -m scripts.remove_synthetic_data` is an explicit maintenance command. While no certificate has been onboarded, it also clears the legacy unlinked course, quiz, exam, and journey catalog while preserving provider names and learner accounts.
 
-Run `python -m scripts.smoke_api` after migration and import to exercise the HTTP API routes against the configured local database. It uses disposable records and cleans them up; exam-mode coverage runs when a published exam question bank exists. Add `--with-ai` to publish a temporary source, call Gemini through the Developer API, validate and publish the generated quiz, then clean up the records. This optional check requires `GOOGLE_API_KEY`, internet access, and may use Gemini API quota. The normal smoke run does not call Gemini. Run `python -m pytest` for the unit suite.
+Run `python -m scripts.smoke_api` after migration and import to exercise the HTTP API routes against the configured local database. It uses disposable records and cleans them up; exam-mode coverage runs when a published exam question bank exists. Add `--with-ai` to publish a temporary source, call Gemini through the Developer API, validate and publish the generated quiz, then clean up the records. This optional check requires `GEMINI_API_KEY`, internet access, and may use Gemini API quota. The normal smoke run does not call Gemini. Run `python -m pytest` for the unit suite.
 
 ```sh
 curl http://localhost:8000/api/v1/learners/00000000-0000-4000-8000-000000000001
@@ -85,18 +92,20 @@ curl http://localhost:8000/api/v1/learners/00000000-0000-4000-8000-000000000001/
 | --- | --- |
 | `DATABASE_URL` | Local PostgreSQL SQLAlchemy URL. |
 | `PUBLIC_WRITES_ENABLED` | Set `false` to disable public content, progress, attempt, upload, and learner writes. |
+| `AI_RUNTIME` | `auto`, `adk`, or `rest`. |
+| `PORT` | Container port, default `8080`. |
 | `AI_GENERATION_ENABLED` | Set `false` to disable Gemini generation independently. |
 | `AI_TIMEOUT_SECONDS` | Maximum duration for one ADK/Gemini generation call. |
 | `MAX_REQUEST_BYTES` | Limit request body based on Content-Length. |
 | `RATE_LIMIT` | SlowAPI per-IP default, e.g. `60/minute`. |
 | `GEMINI_MODEL_ID` | Configurable Gemini model ID. |
-| `GOOGLE_API_KEY` | Gemini Developer API key for optional LLM generation. Keep it in the ignored local `.env` file. |
+| `GEMINI_API_KEY` | Gemini Developer API key for optional LLM generation. Keep it in the ignored local `.env` file. |
 | `STORAGE_PROVIDER` | `local` only. |
 | `STORAGE_LOCAL_DIR`, `STORAGE_PUBLIC_BASE_URL` | Local object directory and URL base. |
 | `MAX_LOGO_BYTES` | Image upload size ceiling. |
 | `PASS_PERCENT`, `LOG_LEVEL` | Quiz pass threshold and application logging. |
 | `AUTH_SESSION_TTL_HOURS` | Session lifetime (default `720`, maximum `8760`). |
-| `CORS_ALLOWED_ORIGINS` | Comma-separated browser origins allowed to make credentialed requests; defaults to Vite on localhost ports 5173 and 5174. |
+| `CORS_ORIGINS` | Comma-separated browser origins allowed to make credentialed requests; defaults to `http://localhost:5173,https://clogo.com`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_APP_PASSWORD`, `SMTP_FROM_EMAIL` | STARTTLS settings for signup verification, welcome emails, and admin invitations. Email links use `OAUTH_FRONTEND_URL`. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_DISPLAY_NAME` | Local bootstrap administrator account, used by `python -m scripts.seed_admin`. Keep the password in the ignored `.env` file. |
 
@@ -164,7 +173,7 @@ For local development, keep the Gemini API key in `.env`; `.env` is ignored by G
 ## API inventory (`/api/v1`)
 
 * `GET /health/live`, `GET /health/ready` (readiness checks PostgreSQL).
-* `POST /auth/signup` emails a verification code; `POST /auth/signup/verify` checks the code and creates the account and learner profile; `POST /auth/signup/resend` sends a replacement code; `POST /auth/login` (`email`, `password`) signs in; `GET /auth/me` restores the account and learner profile, including session `expires_at`; `POST /auth/logout` revokes the current session. Signup verification and login set an HttpOnly `cloudpath_session` cookie; browser API requests must use `credentials: "include"`. Signup verification and login responses include `user.id`, `user.email`, `user.learner_id`, `user.display_name`, and `expires_at`, never the session token. The old `/auth/register` route remains as a compatibility alias. Passwords use PBKDF2 hashes, and only session token hashes are stored. Unsafe requests from browsers must have an allowed `Origin`; configure `CORS_ALLOWED_ORIGINS` for Vite and deployed frontend origins. Cookies are `SameSite=Lax`, HttpOnly, and Secure on non-localhost hosts or HTTPS.
+* `POST /auth/signup` emails a verification code; `POST /auth/signup/verify` checks the code and creates the account and learner profile; `POST /auth/signup/resend` sends a replacement code; `POST /auth/login` (`email`, `password`) signs in; `GET /auth/me` restores the account and learner profile, including session `expires_at`; `POST /auth/logout` revokes the current session. Signup verification and login set an HttpOnly `cloudpath_session` cookie; browser API requests must use `credentials: "include"`. Signup verification and login responses include `user.id`, `user.email`, `user.learner_id`, `user.display_name`, and `expires_at`, never the session token. The old `/auth/register` route remains as a compatibility alias. Passwords use PBKDF2 hashes, and only session token hashes are stored. Unsafe requests from browsers must have an allowed `Origin`; configure `CORS_ORIGINS` for Vite and deployed frontend origins. Cookies are `SameSite=Lax`, HttpOnly, and Secure on non-localhost hosts or HTTPS.
 * `GET /providers`; `GET /catalog` returns providers plus published paths with ordered topics, credentials, documentation, and path assets in one request for the learner browse screen; `GET /paths` (provider_id, level, search, limit, offset); `GET /paths/{path_id}`; `GET /topics/{topic_id}`; `GET /certification-journeys` (provider_id or frontend-compatible provider display name, area, role, search, limit, offset).
 * `GET /credential-directory` (optional provider_id, area, level, search, status, limit, offset); omitting provider_id returns certificates across providers, including standalone certificates not linked to a learning path. Results include catalog availability, status notes, and known status effective dates. A retiring credential is returned as retired after its stored effective date. `GET /credential-pathways` (provider_id).
 * `GET /learners/{learner_id}/learning-paths` returns only started, unfinished paths without an issued course certificate, ordered by recent activity. Each path includes its linked exam credentials. `GET/POST /learners/{learner_id}/earned-credentials` reads or records vendor certifications independently of Cloudpath course certificates. New learner-reported records always start `unverified`; clients cannot set verification status.
@@ -227,7 +236,7 @@ Writes and AI generation are rate-limited and can be disabled by configuration. 
 
 ### Streaming lesson tutor
 
-`POST /api/v1/ai/tutor` is the streaming API for learner questions, follow-ups, and requests to explain a topic simply. It records each run and reserves/reconciles learner AI tokens using the `0015_ai_token_usage` schema. Answers are grounded in the selected course/topic, its terms, official references, and up to three published articles. The latest question is answered directly; unsupported lesson-specific details are identified rather than guessed. Gemini requires `GOOGLE_API_KEY` and `AI_GENERATION_ENABLED=true`.
+`POST /api/v1/ai/tutor` is the streaming API for learner questions, follow-ups, and requests to explain a topic simply. It records each run and reserves/reconciles learner AI tokens using the `0015_ai_token_usage` schema. Answers are grounded in the selected course/topic, its terms, official references, and up to three published articles. The latest question is answered directly; unsupported lesson-specific details are identified rather than guessed. Gemini requires `GEMINI_API_KEY` and `AI_GENERATION_ENABLED=true`.
 
 ```http
 POST /api/v1/ai/tutor

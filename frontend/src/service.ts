@@ -2,9 +2,9 @@ import { api, apiRequest, ApiError, type ApiRecord } from './api'
 import { nextBankOffset, normalizeBankQuestion } from './questionBank'
 import { statusFor } from './data'
 import { requiredLessonsComplete } from './courseCompletion'
+import { apiUrl } from './apiUrl'
 import type { CertificateApi, Certification, CourseCertificate, LearnerProgress, PracticeAnswer, PracticeAttempt, PracticeExam, PracticeTestResult, PracticeTestHistoryItem, PracticeTestReview, Provider, Topic, TopicStatus } from './types'
 
-const API_BASE_URL = (import.meta.env.DEV ? '' : import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 const mapCertificate = (item: CertificateApi, learnerId: string): CourseCertificate => {
   const provider = `${item.provider_name ?? ''} ${item.path_id} ${item.course_title}`.toLowerCase()
   return { completionSource: item.completion_source, id: item.id, certificateNumber: item.certificate_number, learnerId, learnerName: item.learner_display_name, pathId: item.path_id, courseName: item.course_title, provider: provider.includes('azure') || provider.includes('az-') ? 'Microsoft Azure' : provider.includes('google') || provider.includes('gcp') ? 'Google Cloud' : 'AWS', score: item.score, totalQuestions: item.total_questions, issuedAt: item.issued_at, expiresAt: item.expires_at, scorePercentage: item.score_percentage, downloadUrl: item.download_url, status: item.status, validityStatus: item.validity_status }
@@ -21,7 +21,7 @@ export async function recoverCompletedCourseCertificates(learnerId: string, cata
   // A temporary recovery failure must not prevent signing in or hide existing certificates.
   return [...saved, ...results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])]
 }
-export const certificateDownloadUrl = (path: string) => new URL(path, API_BASE_URL || window.location.origin).toString()
+export const certificateDownloadUrl = (path: string) => new URL(path, new URL(apiUrl('/'), window.location.origin)).toString()
 
 const listRows = (value: unknown): ApiRecord[] => Array.isArray(value) ? value : ((value as ApiRecord | null)?.exams ?? (value as ApiRecord | null)?.items ?? (value as ApiRecord | null)?.data ?? []) as ApiRecord[]
 export const getPracticeExams = async (providerId?: string): Promise<PracticeExam[]> => listRows(await api.exams(providerId ? { provider_id: providerId } : {})) as unknown as PracticeExam[]

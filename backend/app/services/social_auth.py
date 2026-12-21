@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import httpx
-from authlib.jose import JsonWebToken
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -84,6 +83,8 @@ def _json(response: httpx.Response) -> dict:
 
 def verify_id_token(provider: str, token: str, jwks: dict, nonce: str) -> Identity:
     issuer = ["https://accounts.google.com", "accounts.google.com"] if provider == "google" else ["https://appleid.apple.com"]
+    from authlib.jose import JsonWebToken
+
     claims = JsonWebToken(["RS256"]).decode(token, jwks, claims_options={
         "iss": {"essential": True, "values": issuer},
         "aud": {"essential": True, "value": getattr(settings, f"{provider}_oauth_client_id")},
@@ -107,6 +108,8 @@ def exchange_identity(provider: str, code: str, nonce: str, verifier: str) -> Id
     client_id = getattr(settings, f"{provider}_oauth_client_id")
     if provider == "apple":
         now = int(time.time())
+        from authlib.jose import JsonWebToken
+
         secret = JsonWebToken(["ES256"]).encode(
             {"alg": "ES256", "kid": settings.apple_key_id},
             {"iss": settings.apple_team_id, "iat": now, "exp": now + 300,

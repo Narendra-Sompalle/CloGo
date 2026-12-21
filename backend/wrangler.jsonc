@@ -1,0 +1,15 @@
+{
+  "name": "clogo-api",
+  "main": "worker.py",
+  "compatibility_date": "2026-12-21",
+  "compatibility_flags": ["python_workers"],
+  "python_modules": {
+    "exclude": ["**/*.pyc", "**/__pycache__/**", "sqlalchemy/testing/**"]
+  },
+  "vars": {
+    "AI_RUNTIME": "auto"
+  },
+  "hyperdrive": [
+    // {"binding": "HYPERDRIVE", "id": "<HYPERDRIVE_ID>"}
+  ]
+}

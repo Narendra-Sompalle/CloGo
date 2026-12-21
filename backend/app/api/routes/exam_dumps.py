@@ -32,7 +32,7 @@ from app.services.subscriptions import as_utc, premium_expiry
 
 router = APIRouter(prefix="/api/v1/exams", tags=["exam-dumps"])
 guest_router = APIRouter(prefix="/api/v1/public", tags=["exam-dumps"])
-checkout_limiter = Limiter(key_func=get_remote_address)
+checkout_limiter = Limiter(key_func=get_remote_address, storage_uri=settings.rate_limit_storage_uri)
 CURRENCY = "INR"
 
 

@@ -63,11 +63,7 @@ async def protect_cookie_writes(request: Request, call_next):
         return await call_next(request)
     if request.method not in {"GET", "HEAD", "OPTIONS", "TRACE"}:
         origin = request.headers.get("origin")
-        allowed = {
-            value.strip().rstrip("/")
-            for value in settings.cors_allowed_origins.split(",")
-            if value.strip()
-        }
+        allowed = settings.cors_origins
         local_origin = bool(origin and re.fullmatch(
             r"https?://(localhost|127\.0\.0\.1)(:\d+)?", origin
         ))

@@ -1,4 +1,4 @@
-"""FastAPI application factory and process entry point."""
+"""FastAPI application factory."""
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
@@ -27,10 +27,11 @@ configure_logging(settings.log_level)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    worker = asyncio.create_task(run_expiry_worker(SessionLocal)) if settings.public_writes_enabled else None
-    reward_worker = asyncio.create_task(_run_reward_expiry_worker()) if settings.public_writes_enabled else None
-    exam_worker = asyncio.create_task(run_exam_expiry_worker(SessionLocal)) if settings.public_writes_enabled else None
-    dump_worker = asyncio.create_task(run_guest_dump_delivery(SessionLocal)) if settings.public_writes_enabled else None
+    run_jobs = settings.background_jobs_enabled and settings.public_writes_enabled
+    worker = asyncio.create_task(run_expiry_worker(SessionLocal)) if run_jobs else None
+    reward_worker = asyncio.create_task(_run_reward_expiry_worker()) if run_jobs else None
+    exam_worker = asyncio.create_task(run_exam_expiry_worker(SessionLocal)) if run_jobs else None
+    dump_worker = asyncio.create_task(run_guest_dump_delivery(SessionLocal)) if run_jobs else None
     try:
         yield
     finally:
@@ -54,16 +55,13 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     application.state.limiter = Limiter(
-        key_func=get_remote_address, default_limits=[settings.rate_limit]
+        key_func=get_remote_address, default_limits=[settings.rate_limit],
+        storage_uri=settings.rate_limit_storage_uri,
     )
     register_api_middleware(application)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            origin.strip()
-            for origin in settings.cors_allowed_origins.split(",")
-            if origin.strip()
-        ],
+        allow_origins=settings.cors_origins,
         allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
         allow_credentials=True,
         allow_methods=["*"],

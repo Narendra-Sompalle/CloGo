@@ -1,83 +1,116 @@
-# Deploy Cloud Learning
+# Deploy CloGo
 
-## Hosting choice
+The React build and FastAPI app can run on one origin or on separate hosts. Leave
+`VITE_API_BASE_URL` empty when the frontend forwards `/api` to FastAPI. For separate
+hosts, set it at build time to the API's public HTTPS origin and put the exact
+frontend origin in `CORS_ORIGINS`. Use custom subdomains on the same site for
+browser session cookies. Configure `OAUTH_FRONTEND_URL` with the public frontend
+origin and `OAUTH_CALLBACK_BASE_URL` with the browser-visible callback origin.
 
-Put the web and backend source in a **private GitHub repository**. Connect it
-to a **paid Render Docker web service**, and use **Supabase PostgreSQL** for the
-database. Render builds the image directly from GitHub. The root Dockerfile
-serves the web app, API, and course files from one HTTPS origin so session
-cookies work for account verification, Google sign-in, and admin invitations.
+## Database and runtime
 
-Add a Render persistent disk for uploaded lessons and assets. The paid web
-service can reach Gmail SMTP on port 587. Render Free blocks that port and
-does not support persistent disks. Cloudflare Pages can host the Vite frontend
-if the API and storage are hosted separately. Vercel Hobby is limited to
-personal, noncommercial projects. Supabase provides the database in this
-setup.
+Use Neon's pooled `DATABASE_URL` in Linux containers. Both `postgresql://` and
+`postgresql+psycopg://` work. The image bundles a current libpq through
+`psycopg[binary]` and retains `sslmode=require` and `channel_binding=require`
+if present in the URL. Upgrade an older driver that rejects channel binding.
+Set `MIGRATION_DATABASE_URL` to a direct Neon connection string with schema
+permissions if the app uses a separate role. Run `alembic upgrade head` once
+from `backend/` with the Linux dependencies before routing traffic to a release.
 
-- [Render Docker hosting](https://render.com/docs/docker)
-- [Render SMTP rules](https://render.com/articles/can-i-send-email-over-smtp-from-render)
-- [Render persistent disks](https://render.com/docs/disks)
-- [Supabase connection strings](https://supabase.com/docs/guides/database/connecting-to-postgres)
-- [Cloudflare Pages build configuration](https://developers.cloudflare.com/pages/configuration/build-configuration/)
-- [Vercel Hobby plan](https://vercel.com/docs/plans/hobby)
+Supply `GEMINI_API_KEY` as a runtime secret. `AI_RUNTIME=auto` selects ADK when
+installed and Gemini REST otherwise. Explicit overrides are `adk` and `rest`.
+`GET /api/health` reports the selection. `GET /health/ready` checks PostgreSQL.
+The Docker images use the injected `PORT` or default to 8080.
 
-## GitHub and Render setup
+## Cloudflare
 
-1. Use the `cloudpath-backend` directory as the Git repository. Review the
-   files being committed, including the new migrations. Keep private database
-   backups, local data, and backend `.env` files out of GitHub. The Docker
-   build context only includes the application source and build files.
-2. Create a Supabase project. Copy the **Session pooler** connection string
-   from **Connect** for an IPv4-compatible connection. Replace the scheme
-   with `postgresql+psycopg://` and set `sslmode=require`. Disable the
-   [Supabase Data API](https://supabase.com/docs/guides/api/securing-your-api)
-   because this app accesses PostgreSQL through FastAPI.
-3. On Render, create a **Web Service** from the GitHub repository. Choose
-   **Docker**, use the repository root as the build context, and use
-   `./Dockerfile`. Set the health check path to `/health/ready`. Attach a
-   persistent disk at `/var/data`.
-4. Set these values in Render's **Environment** tab. Use your actual
-   service URL in place of the example.
+Deploy the Python Worker first. Create a Hyperdrive configuration using a
+**direct Neon endpoint** and a role with application access. Disable query caching
+to preserve read-after-write behavior. Run `npx wrangler hyperdrive create clogo-db
+--connection-string "$NEON_DIRECT_URL" --caching-disabled` with the URL supplied
+privately in your shell. Add the returned ID as `HYPERDRIVE` in
+`backend/wrangler.jsonc`. Set the Worker runtime secret `GEMINI_API_KEY`.
+Hyperdrive holds the database credentials, so the Worker needs no separate
+`DATABASE_URL` secret. Worker Builds provides Node and uv.
 
-   | Variable | Value |
-   | --- | --- |
-   | `DATABASE_URL` | Private Supabase PostgreSQL connection string |
-   | `MIGRATION_DATABASE_URL` | Optional owner connection if different from the runtime role |
-   | `WEB_CONCURRENCY` | API workers. The Docker image defaults to 1. |
-   | `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW` | The Docker image defaults to 5 connections per worker, with 0 overflow. |
-   | `DATABASE_POOL_TIMEOUT_SECONDS` | Maximum wait for a connection. Defaults to 10 seconds. |
-   | `OAUTH_FRONTEND_URL` | `https://your-service.onrender.com` |
-   | `OAUTH_CALLBACK_BASE_URL` | Same public HTTPS origin |
-   | `CORS_ALLOWED_ORIGINS` | Same public HTTPS origin |
-   | `PUBLIC_CERTIFICATE_BASE_URL` | Same public HTTPS origin |
-   | `STORAGE_LOCAL_DIR` | `/var/data/objects` |
-   | `STORAGE_PUBLIC_BASE_URL` | `/media` |
-   | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Values from the production Google Web OAuth client |
-   | `SMTP_HOST`, `SMTP_PORT` | `smtp.gmail.com`, `587` |
-   | `SMTP_USERNAME`, `SMTP_FROM_EMAIL`, `SMTP_APP_PASSWORD` | Production Gmail sender and a new Gmail app password |
+| Deployment | Root | Build | Deploy |
+| --- | --- | --- | --- |
+| Python Worker | `backend` | `uv sync --locked --only-dev` | `uv run --locked --only-dev python scripts/worker_deploy.py deploy` |
+| React on Workers | `frontend` | `npm ci && npm run build` | `npx wrangler deploy` |
+| React on Pages | `frontend` | `npm ci && npm run build` | `npx wrangler pages deploy dist --config wrangler.pages.jsonc` |
 
-   The image defaults target small instances. In a local PostgreSQL test of
-   100 simultaneous Quick Challenge starts on one API core, five connections
-   reduced p95 response time from 2.53 seconds to 1.97 seconds. Both
-   configurations completed all 100 requests. Hosting environment variables
-   override the image defaults. Check old overrides and measure latency with
-   your staging database before increasing the pool or worker count.
+For Python Worker Git Builds, set build variable `SKIP_DEPENDENCY_INSTALL=1`.
+The staging command runs Pywrangler with just the Worker project files because
+Pywrangler rejects a `requirements.txt` beside its project manifest.
+From `backend/`, use `uv run --locked --only-dev python scripts/worker_deploy.py dev`
+for local Worker development. Runtime secrets may be set in Cloudflare or with
+`uv run --locked --only-dev python scripts/worker_deploy.py secret put GEMINI_API_KEY`.
 
-5. In Google Auth Platform, register the exact redirect URI
-   `https://your-service.onrender.com/api/v1/auth/oauth/google/callback`.
-   Use fresh credentials before making a public release.
-6. On a fresh database, wait for the backend to finish its migrations. Create
-   only the intended administrator by running `python -m scripts.seed_admin`
-   in the service shell with `ADMIN_EMAIL`, `ADMIN_PASSWORD` and optionally
-   `ADMIN_DISPLAY_NAME` set privately for that command. Sign into `/admin`
-   and onboard the course ZIP. If moving an existing course instead, transfer
-   its database records and the files from the old storage directory together.
-7. Keep Razorpay in Test Mode in staging. After testing, configure the live
-   keys and signed webhook at `/api/v1/webhooks/razorpay-subscriptions` if
-   launching paid plans. See [Payment integration](PAYMENT_INTEGRATION.md).
+For the complete app on Cloudflare, set `API_ORIGIN` on the React Worker or
+Pages project to the HTTPS origin of the Linux backend, with
+`VITE_API_BASE_URL` empty. The `PYTHON_API` service binding handles health,
+public catalog and preview, and Gemini routes. Other API requests go to
+`API_ORIGIN`, including OAuth, checkout, and certificate/file routes.
+The container also runs expiry and mail jobs. This keeps local files and
+Cairo PDF/PNG rendering on Linux and keeps session cookies on the frontend
+origin. If you want every request handled by one container, omit the
+`PYTHON_API` binding and keep `API_ORIGIN`. For a Pages Git deployment, set
+output directory `dist`, then configure `PYTHON_API` and `API_ORIGIN` in the
+Pages dashboard. Use the alternate Wrangler file for Pages CLI deployment.
 
-Before going public, open the deployed URL in a fresh browser. Verify password
-signup by receiving a code in an inbox you control, sign in with Google, open the
-published course and its assets, and check an admin invitation and a Razorpay
-test checkout.
+See [Python Workers packages](https://developers.cloudflare.com/workers/languages/python/packages/),
+[Hyperdrive for Neon](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/neon/),
+and [Pages Functions configuration](https://developers.cloudflare.com/pages/functions/wrangler-configuration/).
+
+## Linux hosts
+
+For API-only deployments, use the Dockerfile in `backend/`. The repository-root
+Dockerfile also builds React and serves both frontend and API from one origin.
+It uses the relative `/api` base. On an API-only deployment, point your frontend
+gateway or Vite build to the API service.
+
+### Google Cloud Run
+
+From the repository root, with the project and region selected and Secret
+Manager secrets created, deploy the API using:
+
+```sh
+gcloud run deploy clogo-api --source backend --region "$REGION" --allow-unauthenticated --port 8080 --set-env-vars "AI_RUNTIME=auto,CORS_ORIGINS=$FRONTEND_ORIGIN,OAUTH_FRONTEND_URL=$FRONTEND_ORIGIN,OAUTH_CALLBACK_BASE_URL=$CALLBACK_ORIGIN" --set-secrets DATABASE_URL=clogo-database-url:latest,GEMINI_API_KEY=clogo-gemini-api-key:latest
+```
+
+Use `--source .` for the combined image. The Cloud Run service identity needs
+access to the listed secrets. For continuous expiry/mail processing on Cloud
+Run, configure instance-based CPU and a minimum instance, or run the jobs on
+another always-on instance using the same database. For durable certificate
+files, mount persistent NFS storage at `/app/var/objects`. Cloud Run's default
+container filesystem is temporary.
+[Cloud Run source deployment](https://docs.cloud.google.com/run/docs/deploying-source-code) ·
+[Billing and CPU settings](https://docs.cloud.google.com/run/docs/configuring/billing-settings)
+
+### Render, Railway, and VPS
+
+| Host | Settings |
+| --- | --- |
+| Render | Docker Web Service, root `backend`, Dockerfile `./Dockerfile`, context `.`, no start override, health check `/api/health`. Use root `.` for combined hosting. |
+| Railway | Service root `/backend`, auto-detected `Dockerfile`, no start override, health check `/api/health`. Use root `/` for combined hosting. |
+| Docker or VPS | `docker build -t clogo . && docker run --env-file /path/to/runtime.env -p 8080:8080 -v clogo-objects:/app/var/objects clogo`. Build with context `backend` for API only. |
+
+Set Linux runtime variables and secrets in the host dashboard or server env
+file. Mount a Render disk or Railway volume at `/app/var/objects` when keeping
+files on that service. Run the migration as a pre-deploy command if the host
+supports it, or run `docker run --rm --env-file /path/to/runtime.env clogo alembic
+upgrade head` once before starting the VPS container.
+[Render monorepo settings](https://render.com/docs/monorepo-support) ·
+[Railway Docker builds](https://docs.railway.com/builds/dockerfiles)
+
+## Vercel and Netlify
+
+Host the React build with root `frontend`, command `npm run build`, and output
+`dist`. The included platform configurations enable React deep links. Set
+`VITE_API_BASE_URL` to the separately hosted API, and configure the frontend
+and API custom domains under the same site. For same-origin API access, add
+host-side proxy rewrites for `/api/*`, `/health/*`, and `/media/*` before the
+SPA fallback and leave `VITE_API_BASE_URL` empty. FastAPI runs on one of the
+Linux targets above or behind the Cloudflare gateway.
+[Vercel Vite settings](https://vercel.com/docs/frameworks/frontend/vite) ·
+[Netlify configuration](https://docs.netlify.com/build/configure-builds/file-based-configuration/)

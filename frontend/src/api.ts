@@ -3,19 +3,19 @@ import type { DumpPricing, DumpSettings } from './dumpPricing'
 import type { ExamQuestionBankPage } from './types'
 import { cartoonTraitsForApi, type ExplorerAppearance } from './adventure/appearance'
 import type { CartoonTraits } from './adventure/cartoonEngine'
-const API_BASE_URL = (import.meta.env.DEV ? '' : import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+import { apiUrl } from './apiUrl'
 
 export function profileAvatarUrl(path: string | null | undefined): string | undefined {
   // Profile pictures must come from the Cloudpath API, never arbitrary URLs.
   return path && /^\/api\/v1\/learner-profiles\/(?:public\/)?[a-f0-9]{32}\/avatar(?:\?v=[a-f0-9]{12})?$/.test(path)
-    ? `${API_BASE_URL}${path}`
+    ? apiUrl(path)
     : undefined
 }
 
 export type SocialProvider = { id: 'google' | 'facebook' | 'apple'; name: string; enabled: boolean }
 export function socialLoginUrl(provider: SocialProvider['id'], termsVersion?: string): string {
   const query = termsVersion ? `?terms_version=${encodeURIComponent(termsVersion)}` : ''
-  return `${API_BASE_URL}/api/v1/auth/oauth/${provider}/start${query}`
+  return apiUrl(`/api/v1/auth/oauth/${provider}/start${query}`)
 }
 
 export type ApiRecord = Record<string, any>
@@ -144,7 +144,7 @@ export async function streamGet(path: string, onEvent: (event: AiStreamEvent) =>
 async function streamRequest(method: 'GET' | 'POST', path: string, body: unknown, onEvent: (event: AiStreamEvent) => void, signal?: AbortSignal): Promise<void> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, { method, credentials: 'include', cache: 'no-store', signal, headers: { ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}), Accept: 'text/event-stream' }, body: JSON.stringify(body) })
+    response = await fetch(apiUrl(path), { method, credentials: 'include', cache: 'no-store', signal, headers: { ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}), Accept: 'text/event-stream' }, body: JSON.stringify(body) })
   } catch {
     if (signal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
     throw new Error('Could not reach CloGo. Check VITE_API_BASE_URL and that the service is running.')
@@ -217,7 +217,7 @@ async function streamRequest(method: 'GET' | 'POST', path: string, body: unknown
 async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, { ...init, cache: init.cache ?? 'no-store', credentials: 'include', headers: { ...(init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...init.headers } })
+    response = await fetch(apiUrl(path), { ...init, cache: init.cache ?? 'no-store', credentials: 'include', headers: { ...(init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...init.headers } })
   } catch {
     throw new Error('Could not reach CloGo. Check VITE_API_BASE_URL and that the service is running.')
   }
@@ -391,7 +391,7 @@ export const api = {
   createProgressShare: (learnerId: string, body: ApiRecord) => apiRequest<ApiRecord>(`${v1}/learners/${encodeURIComponent(learnerId)}/progress-shares`, json('POST', body)),
   deleteProgressShare: (learnerId: string, shareId: string) => apiRequest<void>(`${v1}/learners/${encodeURIComponent(learnerId)}/progress-shares/${encodeURIComponent(shareId)}`, json('DELETE')),
   publicProgressShare: (token: string) => apiRequest<ApiRecord>(`${v1}/public/progress-shares/${encodeURIComponent(token)}`),
-  publicUrl: (path: string) => `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`,
+  publicUrl: apiUrl,
   helpArticles: (query = '') => apiRequest<ApiRecord[] | { items: ApiRecord[] }>(`${v1}/help/articles${q({ query })}`),
   supportTickets: (learnerId: string) => apiRequest<ApiRecord[] | { items: ApiRecord[] }>(`${v1}/learners/${encodeURIComponent(learnerId)}/support-tickets`),
   createSupportTicket: (learnerId: string, body: ApiRecord) => apiRequest<ApiRecord>(`${v1}/learners/${encodeURIComponent(learnerId)}/support-tickets`, json('POST', body)),

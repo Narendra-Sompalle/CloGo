@@ -6,6 +6,7 @@ import hmac
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -46,7 +47,10 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
-DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(24))
+@lru_cache(maxsize=1)
+def dummy_password_hash() -> str:
+    # Generate it during a request so no entropy is captured in a Worker snapshot.
+    return hash_password(secrets.token_urlsafe(24))
 
 
 def issue_session(db: Session, user: m.CloudpathUser):
