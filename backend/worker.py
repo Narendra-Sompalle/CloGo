@@ -70,11 +70,11 @@ class WorkerRateLimitStorage(Storage):
         return count
 
 
-from app.database.session import engine
+from app.database.session import get_engine
 from app.main import app
 
 
-@event.listens_for(engine, "do_connect")
+@event.listens_for(get_engine(), "do_connect")
 def connect_via_hyperdrive(dialect, record, args, kwargs):
     binding = env.HYPERDRIVE
     return dialect.dbapi.connect(

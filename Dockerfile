@@ -10,8 +10,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 WEB_DIST_DIR=/opt/cloudpath-web
 ENV WEB_CONCURRENCY=1 DATABASE_POOL_SIZE=5 DATABASE_MAX_OVERFLOW=0
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libcairo2 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
-COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements-docker.txt .
+RUN pip install --no-cache-dir -r requirements-docker.txt
 COPY backend/ ./
 COPY --from=web /build/frontend/dist/ /opt/cloudpath-web/
 EXPOSE 8080

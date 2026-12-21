@@ -15,7 +15,7 @@ from app.api.middleware import register_api_middleware
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
-from app.database.session import engine, SessionLocal
+from app.database.session import SessionLocal, dispose_engine
 from app.services.challenge_expiry import run_expiry_worker
 from app.services.exam_sessions import run_exam_expiry_worker
 from app.services.exam_dumps import run_guest_dump_delivery
@@ -44,7 +44,7 @@ async def lifespan(app: FastAPI):
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
-        engine.dispose()
+        dispose_engine()
 
 
 def create_app() -> FastAPI:

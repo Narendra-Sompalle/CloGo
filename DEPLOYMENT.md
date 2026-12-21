@@ -35,16 +35,19 @@ Hyperdrive holds the database credentials, so the Worker needs no separate
 
 | Deployment | Root | Build | Deploy |
 | --- | --- | --- | --- |
-| Python Worker | `backend` | `uv sync --locked --only-dev` | `uv run --locked --only-dev python scripts/worker_deploy.py deploy` |
+| Python Worker | `backend` | `uv sync --locked` | `uv run pywrangler deploy` |
 | React on Workers | `frontend` | `npm ci && npm run build` | `npx wrangler deploy` |
 | React on Pages | `frontend` | `npm ci && npm run build` | `npx wrangler pages deploy dist --config wrangler.pages.jsonc` |
 
 For Python Worker Git Builds, set build variable `SKIP_DEPENDENCY_INSTALL=1`.
-The staging command runs Pywrangler with just the Worker project files because
-Pywrangler rejects a `requirements.txt` beside its project manifest.
-From `backend/`, use `uv run --locked --only-dev python scripts/worker_deploy.py dev`
-for local Worker development. Runtime secrets may be set in Cloudflare or with
-`uv run --locked --only-dev python scripts/worker_deploy.py secret put GEMINI_API_KEY`.
+The Linux manifest is `backend/requirements-docker.txt`. Pywrangler installs
+the base dependencies from `pyproject.toml` and locks the Worker wheels in
+`backend/pylock.toml`. Wrangler's custom build copies
+`worker.py` and `app/` into `.wrangler/worker-src` so the Worker bundle stays
+separate from local virtual environments and Docker files.
+From `backend/`, run `uv run pywrangler dev` for local Worker development.
+Set the runtime secret with `uv run pywrangler secret put GEMINI_API_KEY`
+or in the Cloudflare dashboard.
 
 For the complete app on Cloudflare, set `API_ORIGIN` on the React Worker or
 Pages project to the HTTPS origin of the Linux backend, with

@@ -1,7 +1,7 @@
 **
 !Dockerfile
 !backend/
-!backend/requirements.txt
+!backend/requirements-docker.txt
 !backend/alembic.ini
 !backend/app/
 !backend/app/**
