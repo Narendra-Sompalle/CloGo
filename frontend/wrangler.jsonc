@@ -8,7 +8,7 @@
     "run_worker_first": ["/api", "/api/*", "/health/*", "/media", "/media/*"]
   },
   "services": [
-    {"binding": "PYTHON_API", "service": "clogo-api"}
+    {"binding": "PYTHON_API", "service": "cloud-learn"}
   ],
   "observability": {
     "enabled": true

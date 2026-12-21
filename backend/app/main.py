@@ -16,34 +16,32 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
 from app.database.session import SessionLocal, dispose_engine
-from app.services.challenge_expiry import run_expiry_worker
-from app.services.exam_sessions import run_exam_expiry_worker
-from app.services.exam_dumps import run_guest_dump_delivery
-from app.services.level_rewards import apply_due_expiries_and_reminders
-from app.services.subscriptions import expire_due_subscriptions
 
 configure_logging(settings.log_level)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    run_jobs = settings.background_jobs_enabled and settings.public_writes_enabled
-    worker = asyncio.create_task(run_expiry_worker(SessionLocal)) if run_jobs else None
-    reward_worker = asyncio.create_task(_run_reward_expiry_worker()) if run_jobs else None
-    exam_worker = asyncio.create_task(run_exam_expiry_worker(SessionLocal)) if run_jobs else None
-    dump_worker = asyncio.create_task(run_guest_dump_delivery(SessionLocal)) if run_jobs else None
+    tasks = []
+    if settings.background_jobs_enabled and settings.public_writes_enabled:
+        from app.services.challenge_expiry import run_expiry_worker
+        from app.services.exam_dumps import run_guest_dump_delivery
+        from app.services.exam_sessions import run_exam_expiry_worker
+
+        tasks = [
+            asyncio.create_task(run_expiry_worker(SessionLocal)),
+            asyncio.create_task(_run_reward_expiry_worker()),
+            asyncio.create_task(run_exam_expiry_worker(SessionLocal)),
+            asyncio.create_task(run_guest_dump_delivery(SessionLocal)),
+        ]
     try:
         yield
     finally:
-        if worker:
-            worker.cancel()
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
             with suppress(asyncio.CancelledError):
-                await worker
-        for task in (reward_worker, exam_worker, dump_worker):
-            if task:
-                task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
+                await task
         dispose_engine()
 
 
@@ -116,6 +114,9 @@ async def _run_reward_expiry_worker():
 
 
 def _sweep_reward_expiry():
+    from app.services.level_rewards import apply_due_expiries_and_reminders
+    from app.services.subscriptions import expire_due_subscriptions
+
     with SessionLocal() as db:
         apply_due_expiries_and_reminders(db)
         expire_due_subscriptions(db)

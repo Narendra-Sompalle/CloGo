@@ -24,14 +24,9 @@ The Docker images use the injected `PORT` or default to 8080.
 
 ## Cloudflare
 
-Deploy the Python Worker first. Create a Hyperdrive configuration using a
-**direct Neon endpoint** and a role with application access. Disable query caching
-to preserve read-after-write behavior. Run `npx wrangler hyperdrive create clogo-db
---connection-string "$NEON_DIRECT_URL" --caching-disabled` with the URL supplied
-privately in your shell. Add the returned ID as `HYPERDRIVE` in
-`backend/wrangler.jsonc`. Set the Worker runtime secret `GEMINI_API_KEY`.
-Hyperdrive holds the database credentials, so the Worker needs no separate
-`DATABASE_URL` secret. Worker Builds provides Node and uv.
+The Python Worker project is named `cloud-learn`, matching
+`backend/wrangler.jsonc`. The React Worker and Pages configs refer to it
+through the `PYTHON_API` service binding.
 
 | Deployment | Root | Build | Deploy |
 | --- | --- | --- | --- |
@@ -40,28 +35,34 @@ Hyperdrive holds the database credentials, so the Worker needs no separate
 | React on Pages | `frontend` | `npm ci && npm run build` | `npx wrangler pages deploy dist --config wrangler.pages.jsonc` |
 
 For Python Worker Git Builds, set build variable `SKIP_DEPENDENCY_INSTALL=1`.
-The Linux manifest is `backend/requirements-docker.txt`. Pywrangler installs
-the base dependencies from `pyproject.toml` and locks the Worker wheels in
-`backend/pylock.toml`. Wrangler's custom build copies
-`worker.py` and `app/` into `.wrangler/worker-src` so the Worker bundle stays
-separate from local virtual environments and Docker files.
-From `backend/`, run `uv run pywrangler dev` for local Worker development.
-Set the runtime secret with `uv run pywrangler secret put GEMINI_API_KEY`
-or in the Cloudflare dashboard.
+Pywrangler installs the base dependencies and locks the Worker wheels in
+`backend/pylock.toml`. Wrangler stages only `worker.py`. This keeps FastAPI,
+the complete SQLAlchemy model registry, and Linux packages out of the
+Python startup snapshot. From `backend/`, run `uv run pywrangler dev` to
+start the Worker locally.
 
-For the complete app on Cloudflare, set `API_ORIGIN` on the React Worker or
-Pages project to the HTTPS origin of the Linux backend, with
-`VITE_API_BASE_URL` empty. The `PYTHON_API` service binding handles health,
-public catalog and preview, and Gemini routes. Other API requests go to
-`API_ORIGIN`, including OAuth, checkout, and certificate/file routes.
-The container also runs expiry and mail jobs. This keeps local files and
-Cairo PDF/PNG rendering on Linux and keeps session cookies on the frontend
-origin. If you want every request handled by one container, omit the
-`PYTHON_API` binding and keep `API_ORIGIN`. For a Pages Git deployment, set
-output directory `dist`, then configure `PYTHON_API` and `API_ORIGIN` in the
-Pages dashboard. Use the alternate Wrangler file for Pages CLI deployment.
+| Routes | Where they run |
+| --- | --- |
+| `/api/health`, `/health/live` | Python Worker. |
+| `/health/ready` | Linux origin when the frontend gateway has `API_ORIGIN`; otherwise the Python Worker uses Hyperdrive or forwards to its own `API_ORIGIN`. |
+| Catalog and preview, all AI and Gemini routes, accounts/OAuth, payments, certificates, PDFs, and media | Linux FastAPI service. |
 
-See [Python Workers packages](https://developers.cloudflare.com/workers/languages/python/packages/),
+Set `API_ORIGIN` to the Linux backend's HTTPS origin. Set it on the React
+Worker or Pages project so requests can go straight to Linux. For clients
+that use the Python Worker URL directly, also set it on `cloud-learn` so
+that Worker can forward their existing API paths. Leave `VITE_API_BASE_URL`
+empty when serving the React app through this gateway. Configure
+`GEMINI_API_KEY`, `AI_RUNTIME`, and `DATABASE_URL` on the Linux service.
+On Pages Git builds, set output directory `dist` and configure
+`PYTHON_API` and `API_ORIGIN` in the Pages dashboard.
+
+To have the Python Worker check Neon itself, create a Hyperdrive configuration
+with a direct Neon endpoint and a role that can connect to the database.
+Disable query caching and add the configuration ID as `HYPERDRIVE` in
+`backend/wrangler.jsonc`. Hyperdrive manages the credentials. You can also
+forward the readiness check to Linux without provisioning Hyperdrive.
+
+See [Python startup snapshots](https://developers.cloudflare.com/workers/languages/python/how-python-workers-work/),
 [Hyperdrive for Neon](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/neon/),
 and [Pages Functions configuration](https://developers.cloudflare.com/pages/functions/wrangler-configuration/).
 

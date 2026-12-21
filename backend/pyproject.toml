@@ -7,9 +7,13 @@ name = "cloudpath-backend"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
+  "pg8000>=1.31,<2",
+]
+
+[project.optional-dependencies]
+server = [
   "fastapi>=0.115,<1",
   "sqlalchemy>=2.0,<3",
-  "pg8000>=1.31,<2",
   "pydantic-settings>=2.5,<3",
   "python-multipart>=0.0.12,<1",
   "slowapi>=0.1.9,<1",
@@ -18,10 +22,6 @@ dependencies = [
   "httpx>=0.28,<1",
   "pypdf>=6,<7",
   "tzdata>=2024.1",
-]
-
-[project.optional-dependencies]
-server = [
   "alembic>=1.13,<2",
   "authlib>=1.6.5,<2",
   "cairosvg>=2.7,<3",

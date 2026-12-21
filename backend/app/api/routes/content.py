@@ -52,7 +52,6 @@ from app.core.config import settings
 from app.infrastructure.storage import validate_image, validate_video
 from app.services.lesson_html import sanitize_lesson_html
 from app.services.practice_question_html import html_has_response_controls, normalize_html_answer_key
-from pypdf import PdfReader
 
 # Content mutations are exclusively for authenticated administrators. Public
 # catalog and learner-facing reads remain on the catalog/learner routers.
@@ -1856,6 +1855,8 @@ async def upload_pdf_source(
     data = await file.read(settings.max_request_bytes + 1)
     if len(data) > settings.max_request_bytes:
         raise HTTPException(413, "PDF exceeds configured request size")
+    from pypdf import PdfReader
+
     try:
         reader = PdfReader(BytesIO(data))
         text = "\n\n".join((page.extract_text() or "") for page in reader.pages).strip()

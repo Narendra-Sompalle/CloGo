@@ -13,13 +13,10 @@ def stage_sources() -> None:
     # installed virtual environments and local files outside that directory.
     stage = BACKEND / ".wrangler" / "worker-src"
     stage.mkdir(parents=True, exist_ok=True)
+    # Discard the previous full-app staging tree on upgrades.
     if (stage / "app").exists():
         shutil.rmtree(stage / "app")
     shutil.copy2(BACKEND / "worker.py", stage / "worker.py")
-    shutil.copytree(
-        BACKEND / "app", stage / "app",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-    )
 
 
 def main() -> int:

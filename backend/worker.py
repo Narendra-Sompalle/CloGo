@@ -1,115 +1,113 @@
-"""Cloudflare bindings and the ASGI entry point."""
+"""Keep Cloudflare startup independent of the FastAPI application."""
 
-import asyncio
-import os
-from ipaddress import ip_address
-from time import time
-
-from limits.storage import Storage
-
-from sqlalchemy import event
-from workers import asgi, env
-
-for name in (
-    "AI_RUNTIME", "CORS_ORIGINS", "GEMINI_API_KEY", "GEMINI_MODEL_ID",
-    "GEMINI_AVATAR_MODEL_ID", "AI_GENERATION_ENABLED", "PUBLIC_WRITES_ENABLED",
-    "OAUTH_FRONTEND_URL", "OAUTH_CALLBACK_BASE_URL", "PUBLIC_CERTIFICATE_BASE_URL",
-):
-    value = getattr(env, name, None)
-    if isinstance(value, str):
-        os.environ[name] = value
-
-# The Worker gets PostgreSQL credentials from Hyperdrive while serving requests.
-os.environ["DATABASE_URL"] = "postgresql+pg8000://"
-os.environ["STORAGE_PROVIDER"] = "disabled"
-os.environ["BACKGROUND_JOBS_ENABLED"] = "false"
-
-os.environ["RATE_LIMIT_STORAGE_URI"] = "worker-memory://"
+from workers import Response, WorkerEntrypoint
 
 
-class WorkerRateLimitStorage(Storage):
-    """Keep SlowAPI's fixed windows without the default storage's timer threads."""
-
-    STORAGE_SCHEME = ["worker-memory"]
-    base_exceptions = ValueError
-
-    def __init__(self, uri=None, **options):
-        super().__init__(uri, **options)
-        self.entries = {}
-        self.sweep_at = 0.0
-
-    def get(self, key):
-        count, expiry = self.entries.get(key, (0, 0))
-        if expiry <= time():
-            self.entries.pop(key, None)
-            return 0
-        return count
-
-    def incr(self, key, expiry, amount=1):
-        now = time()
-        if now >= self.sweep_at:
-            self.entries = {key: entry for key, entry in self.entries.items() if entry[1] > now}
-            self.sweep_at = now + 1
-        count = self.get(key) + amount
-        deadline = self.entries[key][1] if key in self.entries else now + expiry
-        self.entries[key] = (count, deadline)
-        return count
-
-    def get_expiry(self, key):
-        return self.entries.get(key, (0, time()))[1]
-
-    def check(self):
-        return True
-
-    def clear(self, key):
-        self.entries.pop(key, None)
-
-    def reset(self):
-        count = len(self.entries)
-        self.entries.clear()
-        return count
+HEALTH_PATHS = {"/api/health", "/health/live", "/health/ready"}
+_database_lock = None
 
 
-from app.database.session import get_engine
-from app.main import app
-
-
-@event.listens_for(get_engine(), "do_connect")
-def connect_via_hyperdrive(dialect, record, args, kwargs):
-    binding = env.HYPERDRIVE
-    return dialect.dbapi.connect(
-        host=binding.host,
-        port=int(binding.port),
-        user=binding.user,
-        password=binding.password,
-        database=binding.database,
-        # The binding supplies an internal socket. Hyperdrive manages TLS to Neon.
-        ssl_context=False,
+def _error(code, message, status=503, headers=None):
+    return Response.json(
+        {"error": {"code": code, "message": message, "details": {}}},
+        status=status,
+        headers=headers,
     )
 
 
-class WorkerRequests:
-    def __init__(self, app):
-        self.app = app
-        self.database_lock = asyncio.Lock()
+def _health_headers(request, env):
+    from re import fullmatch
 
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        headers = dict(scope["headers"])
-        if connecting_ip := headers.get(b"cf-connecting-ip"):
+    headers = {"Cache-Control": "no-store", "Vary": "Origin"}
+    origin = request.headers.get("origin")
+    allowed = getattr(env, "CORS_ORIGINS", None) or "http://localhost:5173,https://clogo.com"
+    origins = {value.strip().rstrip("/") for value in allowed.split(",")}
+    if origin and (origin in origins or fullmatch(r"https?://(localhost|127\.0\.0\.1)(:\d+)?", origin)):
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+    return headers
+
+
+async def _database_ready(binding):
+    from asyncio import Lock
+    from contextlib import closing
+
+    from pg8000 import dbapi
+
+    global _database_lock
+    if _database_lock is None:
+        _database_lock = Lock()
+    async with _database_lock:
+        with closing(dbapi.connect(
+            host=binding.host,
+            port=int(binding.port),
+            user=binding.user,
+            password=binding.password,
+            database=binding.database,
+            # Hyperdrive provides the internal socket and manages TLS to Neon.
+            ssl_context=False,
+            timeout=5,
+        )) as connection, closing(connection.cursor()) as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+
+
+async def _forward(request, incoming, env):
+    from js import Object, Request, URL, fetch
+    from pyodide.ffi import JsException, to_js
+
+    origin = getattr(env, "API_ORIGIN", None)
+    if not origin:
+        return _error("upstream_unavailable", "Configure API_ORIGIN for this endpoint.")
+    try:
+        target = URL.new(origin)
+    except JsException:
+        return _error("upstream_unavailable", "API_ORIGIN is invalid.")
+    if target.protocol != "https:" or target.username or target.password or target.hostname == incoming.hostname:
+        return _error("upstream_unavailable", "API_ORIGIN must be a separate HTTPS origin.")
+
+    target.pathname = incoming.pathname
+    target.search = incoming.search
+    forwarded = Request.new(target.href, request.js_object)
+    forwarded.headers.delete("host")
+    try:
+        # Preserve streaming and let the browser handle OAuth redirects.
+        return await fetch(forwarded, to_js({"redirect": "manual"}, dict_converter=Object.fromEntries))
+    except JsException:
+        return _error("upstream_unavailable", "The API origin could not be reached.", status=502)
+
+
+class Default(WorkerEntrypoint):
+    async def fetch(self, request):
+        from js import URL
+
+        incoming = URL.new(request.url)
+        path = incoming.pathname
+        if path not in HEALTH_PATHS:
+            return await _forward(request, incoming, self.env)
+
+        headers = _health_headers(request, self.env)
+        if request.method == "OPTIONS":
+            headers["Access-Control-Allow-Methods"] = "GET, HEAD, OPTIONS"
+            headers["Access-Control-Allow-Headers"] = request.headers.get("access-control-request-headers", "")
+            headers["Vary"] += ", Access-Control-Request-Headers"
+            return Response(None, status=204, headers=headers)
+        if request.method not in {"GET", "HEAD"}:
+            headers["Allow"] = "GET, HEAD, OPTIONS"
+            return _error("request_error", "Method not allowed.", status=405, headers=headers)
+        if path == "/health/ready":
+            binding = getattr(self.env, "HYPERDRIVE", None)
+            if binding is None and getattr(self.env, "API_ORIGIN", None):
+                return await _forward(request, incoming, self.env)
             try:
-                scope["client"] = (str(ip_address(connecting_ip.decode("ascii"))), 0)
-            except ValueError:
-                pass
-        if scope["method"] == "OPTIONS" or scope["path"] in {"/api/health", "/health/live"}:
-            await self.app(scope, receive, send)
-            return
-        # Serialize synchronous PostgreSQL operations per isolate.
-        async with self.database_lock:
-            await self.app(scope, receive, send)
-
-
-app.add_middleware(WorkerRequests)
-Default = asgi.entrypoint(app)
+                if binding is None:
+                    raise RuntimeError("No Hyperdrive binding")
+                await _database_ready(binding)
+            except Exception:
+                return _error("request_error", "Database unavailable", headers=headers)
+            payload = {"status": "ready", "database": "ok"}
+        else:
+            payload = {"status": "ok"}
+            if path == "/api/health":
+                payload["runtime"] = "rest"
+        return Response.json(payload, headers=headers)

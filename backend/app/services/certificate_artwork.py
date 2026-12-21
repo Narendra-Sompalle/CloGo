@@ -6,8 +6,6 @@ from importlib.resources import files
 from io import BytesIO
 import textwrap
 
-from pypdf import PdfReader, PdfWriter
-
 
 _CLOGO_MARK = b64encode(files("app").joinpath("branding", "clogo-mark.png").read_bytes()).decode("ascii")
 
@@ -97,6 +95,7 @@ def artwork_png(values):
 
 def artwork_pdf(values):
     import cairosvg
+    from pypdf import PdfReader, PdfWriter
 
     source = cairosvg.svg2pdf(bytestring=certificate_svg(values).encode())
     writer = PdfWriter()

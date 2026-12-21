@@ -2,13 +2,9 @@
 export function forwardApi(request, env) {
   const incoming = new URL(request.url)
   const path = incoming.pathname
-  const usePython = path === '/api/health' || path === '/health/live' ||
-    path === '/health/ready' || path === '/api/v1/public/catalog' ||
-    path.startsWith('/api/v1/ai/') ||
-    /^\/api\/v1\/public\/courses\/[^/]+\/preview(?:\/ask)?$/.test(path) ||
-    /^\/api\/v1\/(?:assessment-history|quiz-challenges)\/.+\/questions\/[^/]+\/explain$/.test(path)
+  const isLiveness = path === '/api/health' || path === '/health/live'
 
-  if (usePython && env.PYTHON_API) {
+  if (env.PYTHON_API && (isLiveness || !env.API_ORIGIN)) {
     return env.PYTHON_API.fetch(request)
   }
   if (env.API_ORIGIN) {
