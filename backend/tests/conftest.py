@@ -23,6 +23,11 @@ sqlite3.register_adapter(uuid.UUID, str)
 
 
 @pytest.fixture(autouse=True)
+def disable_startup_migrations_for_test_databases(monkeypatch):
+    monkeypatch.setattr(settings, "database_auto_migrate", False)
+
+
+@pytest.fixture(autouse=True)
 def disable_live_email(monkeypatch):
     monkeypatch.setattr(settings, "smtp_host", None)
     monkeypatch.setattr(settings, "brevo_api_key", None)

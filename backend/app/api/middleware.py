@@ -1,6 +1,7 @@
 """HTTP middleware and API exception handlers."""
 
 import asyncio
+from contextlib import suppress
 import re
 import structlog
 from fastapi import FastAPI, HTTPException, Request
@@ -175,6 +176,23 @@ class DatabaseAdmissionMiddleware:
         if scope['type'] != 'http' or not (scope['path'].startswith('/api/') or scope['path'] == '/health/ready'):
             await self.app(scope, receive, send)
             return
+
+        ready = getattr(scope['app'].state, 'database_schema_ready', None)
+        if ready is not None and not ready.is_set():
+            if scope['path'] != '/health/ready':
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(ready.wait(), self.timeout)
+            if not ready.is_set():
+                response = JSONResponse(
+                    status_code=503,
+                    headers={'Retry-After': '5'},
+                    content=ErrorResponse(error={
+                        'code': 'database_starting',
+                        'message': 'The database is still starting. Please try again shortly.',
+                    }).model_dump(mode='json', exclude_none=True),
+                )
+                await response(scope, receive, send)
+                return
 
         # Wait before FastAPI schedules synchronous dependencies. Otherwise
         # connection waiters can occupy the threads needed by active requests.

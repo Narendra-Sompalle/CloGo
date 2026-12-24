@@ -20,7 +20,8 @@ dev = ["pytest>=8,<9", "httpx>=0.27,<1"]
 testpaths = ["tests"]
 addopts = "-q"
 [tool.setuptools.packages.find]
-include = ["app*", "scripts*"]
+include = ["app*", "scripts*", "migrations*"]
 
 [tool.setuptools.package-data]
 app = ["branding/*.png"]
+migrations = ["versions/*.sql"]

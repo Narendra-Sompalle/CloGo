@@ -1,6 +1,9 @@
 """FastAPI application factory and process entry point."""
 
 import asyncio
+import logging
+import os
+import sys
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
@@ -23,26 +26,62 @@ from app.services.level_rewards import apply_due_expiries_and_reminders
 from app.services.subscriptions import expire_due_subscriptions
 
 configure_logging(settings.log_level)
+logger = logging.getLogger(__name__)
+
+
+async def _migrate_database(ready: asyncio.Event) -> None:
+    env = os.environ.copy()
+    source_dir = str(Path(__file__).resolve().parents[1])
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (source_dir, env.get("PYTHONPATH"))))
+    while True:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "app.database.migrate", env=env,
+        )
+        try:
+            status = await process.wait()
+        except asyncio.CancelledError:
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    process.terminate()
+                await process.wait()
+            raise
+        if status == 0:
+            logger.info("Database migrations complete")
+            ready.set()
+            return
+        logger.warning("Database migration failed with exit status %s. Retrying in 5 seconds.", status)
+        await asyncio.sleep(5)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    worker = asyncio.create_task(run_expiry_worker(SessionLocal)) if settings.public_writes_enabled else None
-    reward_worker = asyncio.create_task(_run_reward_expiry_worker()) if settings.public_writes_enabled else None
-    exam_worker = asyncio.create_task(run_exam_expiry_worker(SessionLocal)) if settings.public_writes_enabled else None
-    dump_worker = asyncio.create_task(run_guest_dump_delivery(SessionLocal)) if settings.public_writes_enabled else None
+    ready = asyncio.Event()
+    app.state.database_schema_ready = ready
+    workers = []
+    if settings.database_auto_migrate:
+        workers.append(asyncio.create_task(_migrate_database(ready)))
+    else:
+        ready.set()
+
+    async def run_after_migration(worker, *args):
+        await ready.wait()
+        await worker(*args)
+
+    if settings.public_writes_enabled:
+        workers.extend((
+            asyncio.create_task(run_after_migration(run_expiry_worker, SessionLocal)),
+            asyncio.create_task(run_after_migration(_run_reward_expiry_worker)),
+            asyncio.create_task(run_after_migration(run_exam_expiry_worker, SessionLocal)),
+            asyncio.create_task(run_after_migration(run_guest_dump_delivery, SessionLocal)),
+        ))
     try:
         yield
     finally:
-        if worker:
+        for worker in workers:
             worker.cancel()
+        for worker in workers:
             with suppress(asyncio.CancelledError):
                 await worker
-        for task in (reward_worker, exam_worker, dump_worker):
-            if task:
-                task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
         engine.dispose()
 
 
@@ -105,8 +144,6 @@ def _serve_web_application(application: FastAPI, directory: Path) -> None:
 
 
 async def _run_reward_expiry_worker():
-    import logging
-    logger = logging.getLogger(__name__)
     while True:
         try:
             await asyncio.to_thread(_sweep_reward_expiry)

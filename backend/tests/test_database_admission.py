@@ -7,6 +7,33 @@ from httpx import ASGITransport, AsyncClient
 from app.api.middleware import DatabaseAdmissionMiddleware
 
 
+def test_database_admission_waits_for_migrations_before_serving_database_routes():
+    async def run():
+        app = FastAPI()
+        app.state.database_schema_ready = asyncio.Event()
+        app.add_middleware(DatabaseAdmissionMiddleware, limit=1, timeout=0.05)
+
+        @app.get('/health/live')
+        @app.get('/health/ready')
+        @app.get('/api/v1/paths')
+        async def ok():
+            return {'ok': True}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+            assert (await client.get('/health/live')).status_code == 200
+            assert (await client.get('/health/ready')).status_code == 503
+            waiting = await client.get('/api/v1/paths')
+            assert waiting.status_code == 503
+            assert waiting.json()['error']['code'] == 'database_starting'
+            assert waiting.headers['Retry-After'] == '5'
+
+            app.state.database_schema_ready.set()
+            assert (await client.get('/health/ready')).status_code == 200
+            assert (await client.get('/api/v1/paths')).status_code == 200
+
+    asyncio.run(run())
+
+
 def test_database_admission_bounds_waits_and_keeps_liveness_available():
     async def run():
         app = FastAPI()

@@ -8,9 +8,18 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://cloudpath:cloudpath@localhost:5432/cloudpath"
     migration_database_url: str | None = None
+    database_auto_migrate: bool = True
     database_pool_size: int = Field(default=5, ge=1)
     database_max_overflow: int = Field(default=10, ge=0)
     database_pool_timeout_seconds: float = Field(default=10, gt=0)
+
+    @field_validator("database_url", "migration_database_url")
+    @classmethod
+    def normalize_postgres_driver(cls, value: str | None) -> str | None:
+        if value and value.startswith(("postgres://", "postgresql://")):
+            return "postgresql+psycopg://" + value.split("://", 1)[1]
+        return value
+
     public_writes_enabled: bool = True
     ai_generation_enabled: bool = True
     ai_timeout_seconds: int = 60

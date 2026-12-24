@@ -26,7 +26,8 @@ app/
 └── main.py                 # FastAPI application factory and entry point
 ```
 
-Start the application with `python -m uvicorn app.main:app`.
+Start the application with `python -m uvicorn app.main:app`. It applies pending
+database migrations automatically before database routes become ready.
 
 Google, Facebook, and Apple sign-in setup, callback URLs, and account handling
 are documented in [social-login.md](docs/social-login.md). Successful first sign-in
@@ -83,7 +84,9 @@ curl http://localhost:8000/api/v1/learners/00000000-0000-4000-8000-000000000001/
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Local PostgreSQL SQLAlchemy URL. |
+| `DATABASE_URL` | PostgreSQL connection URL for the app and its startup migrations. |
+| `MIGRATION_DATABASE_URL` | Optional connection for a separate migration role on the same database. |
+| `DATABASE_AUTO_MIGRATE` | Defaults to `true`. Set to `false` if migrations run separately. |
 | `PUBLIC_WRITES_ENABLED` | Set `false` to disable public content, progress, attempt, upload, and learner writes. |
 | `AI_GENERATION_ENABLED` | Set `false` to disable Gemini generation independently. |
 | `AI_TIMEOUT_SECONDS` | Maximum duration for one ADK/Gemini generation call. |

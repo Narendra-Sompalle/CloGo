@@ -1,5 +1,30 @@
 # Deploy Cloud Learning
 
+## Deploy the API with PostgreSQL
+
+Build the root Dockerfile for the combined web app and API, or use `backend/`
+as the build context for an API-only image. For a Python deployment, install
+the backend package and start `app.main:app` with Uvicorn.
+
+Set `DATABASE_URL` to a reachable PostgreSQL database and keep the provider's
+TLS options. The backend applies pending Alembic migrations at startup and
+creates the app tables in an empty database. The database itself must already
+exist. Use a role that can create and alter the app schema, or provide that
+role's connection as `MIGRATION_DATABASE_URL` for the same database. Set
+`DATABASE_AUTO_MIGRATE=false` only if your deployment applies migrations
+separately.
+
+Use `/health/ready` for startup or readiness checks and `/health/live` for
+liveness. Failed migrations are retried and reported in the service logs.
+
+### Cloud Run
+
+Expose `DATABASE_URL` to the service from Secret Manager. Set
+`CORS_ALLOWED_ORIGINS` to the website's public HTTPS origin. Configure an HTTP
+startup probe on `/health/ready` so Cloud Run waits for the schema before
+routing requests.
+[Cloud Run startup probes](https://docs.cloud.google.com/run/docs/configuring/healthchecks#startup-probe)
+
 ## Hosting choice
 
 Put the web and backend source in a **private GitHub repository**. Connect it

@@ -1,8 +1,8 @@
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.core.config import settings
+from app.database.engine import create_database_engine
 
-engine = create_engine(
+engine = create_database_engine(
     settings.database_url,
     pool_pre_ping=True,
     pool_size=settings.database_pool_size,
