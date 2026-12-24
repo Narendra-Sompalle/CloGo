@@ -102,7 +102,8 @@ curl http://localhost:8000/api/v1/learners/00000000-0000-4000-8000-000000000001/
 | `CORS_ALLOWED_ORIGINS` | Comma-separated browser origins allowed to make credentialed requests; defaults to Vite on localhost ports 5173 and 5174. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_APP_PASSWORD`, `SMTP_FROM_EMAIL` | STARTTLS settings for signup verification, welcome emails, and admin invitations. Email links use `OAUTH_FRONTEND_URL`. |
 | `ADMIN_BOOTSTRAP_ENABLED` | Set `true` to create the first administrator at service startup. Defaults to `false`. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_DISPLAY_NAME` | First administrator credentials and optional display name. Use a deployment secret for the password or the ignored `.env` file for local setup. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First administrator credentials. Use a deployment secret for the password or the ignored `.env` file for local setup. |
+| `ADMIN_DISPLAY_NAME` | Optional name applied at startup to the administrator matching `ADMIN_EMAIL`. New accounts use `CloGo Administrator` when this is empty. |
 
 ## Administrator content management
 

@@ -93,8 +93,13 @@ class Settings(BaseSettings):
     admin_bootstrap_enabled: bool = False
     admin_email: str | None = None
     admin_password: str | None = None
-    admin_display_name: str = "CloGo Administrator"
+    admin_display_name: str | None = None
     cors_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"
+
+    @field_validator("admin_display_name")
+    @classmethod
+    def normalize_admin_display_name(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
 
 @lru_cache
 def get_settings() -> Settings:

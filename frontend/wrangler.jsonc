@@ -1,9 +1,12 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "clogo",
-  "main": "./worker.mjs",
+  "main": "./.wrangler/worker-entry.mjs",
   "compatibility_date": "2026-12-16",
   "keep_vars": true,
+  "build": {
+    "command": "node scripts/build-worker.mjs"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

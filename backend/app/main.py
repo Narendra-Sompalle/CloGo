@@ -20,7 +20,7 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
 from app.database.session import engine, SessionLocal
-from app.services.admin_bootstrap import bootstrap_first_administrator
+from app.services.admin_bootstrap import configure_administrator
 from app.services.challenge_expiry import run_expiry_worker
 from app.services.exam_sessions import run_exam_expiry_worker
 from app.services.exam_dumps import run_guest_dump_delivery
@@ -54,24 +54,26 @@ async def _migrate_database() -> None:
         await asyncio.sleep(5)
 
 
-async def _prepare_database(ready: asyncio.Event) -> None:
+async def _prepare_database(ready: asyncio.Event, configure_admin: bool) -> None:
     if settings.database_auto_migrate:
         await _migrate_database()
-    if settings.admin_bootstrap_enabled:
+    if configure_admin:
         while True:
             try:
-                created = await asyncio.to_thread(bootstrap_first_administrator)
+                result = await asyncio.to_thread(configure_administrator)
             except SQLAlchemyError as error:
                 sqlstate = getattr(getattr(error, "orig", None), "sqlstate", None)
-                logger.warning("Initial administrator setup failed (%s, SQLSTATE %s). Retrying in 5 seconds.",
+                logger.warning("Administrator setup failed (%s, SQLSTATE %s). Retrying in 5 seconds.",
                                type(error).__name__, sqlstate)
                 await asyncio.sleep(5)
             except ValueError as error:
                 logger.error("%s", error)
                 break
             else:
-                if created:
+                if result == "created":
                     logger.info("Initial administrator created")
+                elif result == "renamed":
+                    logger.info("Administrator display name updated")
                 break
     ready.set()
 
@@ -81,8 +83,9 @@ async def lifespan(app: FastAPI):
     ready = asyncio.Event()
     app.state.database_schema_ready = ready
     workers = []
-    if settings.database_auto_migrate or settings.admin_bootstrap_enabled:
-        workers.append(asyncio.create_task(_prepare_database(ready)))
+    configure_admin = settings.admin_bootstrap_enabled or bool(settings.admin_email and settings.admin_display_name)
+    if settings.database_auto_migrate or configure_admin:
+        workers.append(asyncio.create_task(_prepare_database(ready, configure_admin)))
     else:
         ready.set()
 

@@ -26,6 +26,7 @@ sqlite3.register_adapter(uuid.UUID, str)
 def disable_database_startup_tasks_for_test_databases(monkeypatch):
     monkeypatch.setattr(settings, "database_auto_migrate", False)
     monkeypatch.setattr(settings, "admin_bootstrap_enabled", False)
+    monkeypatch.setattr(settings, "admin_display_name", None)
 
 
 @pytest.fixture(autouse=True)

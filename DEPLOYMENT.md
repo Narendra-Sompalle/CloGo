@@ -24,6 +24,9 @@ account after migrations if the database has no administrator and the email
 is available. Once the account is ready, remove the bootstrap flag and password
 from the service configuration.
 
+Set `ADMIN_DISPLAY_NAME` alongside `ADMIN_EMAIL` to apply a display name to
+that administrator on startup, including after the first deployment.
+
 ### Cloud Run
 
 Expose `DATABASE_URL` to the service from Secret Manager. Set
@@ -34,11 +37,12 @@ routing requests.
 
 ### Cloudflare Worker frontend with a separate API
 
-Deploy the Worker using `frontend/wrangler.jsonc`. In the Worker's production
-runtime settings, set `API_ORIGIN` to the public HTTPS URL of the backend.
-Remove `VITE_API_BASE_URL` from the Worker build variables and rebuild. The
-browser then sends `/api/`, `/health/` and `/media/` requests to the Worker,
-which forwards them to the backend. The sign-in cookie uses the Worker origin.
+Deploy the Worker using `frontend/wrangler.jsonc`. Set `VITE_API_BASE_URL` in
+Cloudflare's build variables to the public HTTPS API origin. The custom build
+sets the Worker's upstream URL from that value and builds the browser app
+with relative URLs. You can also set the runtime variable `API_ORIGIN` to
+override the build value. The Worker forwards `/api/`, `/health/` and `/media/`
+requests to the backend, so the sign-in cookie uses the Worker origin.
 
 On the API service, include the Worker's public HTTPS origin in
 `CORS_ALLOWED_ORIGINS`. If you use Google sign-in, also set `OAUTH_FRONTEND_URL`
