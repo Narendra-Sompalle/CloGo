@@ -17,6 +17,13 @@ separately.
 Use `/health/ready` for startup or readiness checks and `/health/live` for
 liveness. Failed migrations are retried and reported in the service logs.
 
+To create the first administrator during a service deployment, set
+`ADMIN_BOOTSTRAP_ENABLED=true`, `ADMIN_EMAIL`, and a private `ADMIN_PASSWORD`
+of 8 to 128 characters on the same API service. The service creates the
+account after migrations if the database has no administrator and the email
+is available. Once the account is ready, remove the bootstrap flag and password
+from the service configuration.
+
 ### Cloud Run
 
 Expose `DATABASE_URL` to the service from Secret Manager. Set
@@ -24,6 +31,19 @@ Expose `DATABASE_URL` to the service from Secret Manager. Set
 startup probe on `/health/ready` so Cloud Run waits for the schema before
 routing requests.
 [Cloud Run startup probes](https://docs.cloud.google.com/run/docs/configuring/healthchecks#startup-probe)
+
+### Cloudflare Worker frontend with a separate API
+
+Deploy the Worker using `frontend/wrangler.jsonc`. In the Worker's production
+runtime settings, set `API_ORIGIN` to the public HTTPS URL of the backend.
+Remove `VITE_API_BASE_URL` from the Worker build variables and rebuild. The
+browser then sends `/api/`, `/health/` and `/media/` requests to the Worker,
+which forwards them to the backend. The sign-in cookie uses the Worker origin.
+
+On the API service, include the Worker's public HTTPS origin in
+`CORS_ALLOWED_ORIGINS`. If you use Google sign-in, also set `OAUTH_FRONTEND_URL`
+and `OAUTH_CALLBACK_BASE_URL` to the Worker origin and register
+`/api/v1/auth/oauth/google/callback` on that origin in Google Auth Platform.
 
 ## Hosting choice
 

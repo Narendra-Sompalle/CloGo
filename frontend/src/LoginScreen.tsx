@@ -82,6 +82,7 @@ export default function LoginScreen({ onContinue, offlineLessonCount = 0, onOpen
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (submitting) return
     setSignupMessage('')
     if (mode === 'signup' && password.length < 8) {
       setSignupMessage('Choose a password with at least 8 characters.')

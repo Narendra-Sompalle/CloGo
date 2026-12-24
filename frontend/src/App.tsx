@@ -523,7 +523,12 @@ function App() {
   }, [])
   useEffect(() => { const onContentUpdated = () => { if (account) void reload(account) }; window.addEventListener('cloudpath:content-updated', onContentUpdated); return () => window.removeEventListener('cloudpath:content-updated', onContentUpdated) }, [account])
   useEffect(() => { const onOtherTabUpdate = (event: StorageEvent) => { if (event.key === 'cloudpath:content-updated') window.dispatchEvent(new Event('cloudpath:content-updated')) }; window.addEventListener('storage', onOtherTabUpdate); return () => window.removeEventListener('storage', onOtherTabUpdate) }, [])
-  useEffect(() => { const onUnauthorized = () => clearAccount(); window.addEventListener('cloudpath:unauthorized', onUnauthorized); return () => window.removeEventListener('cloudpath:unauthorized', onUnauthorized) }, [])
+  useEffect(() => {
+    if (!account) return
+    const onUnauthorized = () => clearAccount()
+    window.addEventListener('cloudpath:unauthorized', onUnauthorized)
+    return () => window.removeEventListener('cloudpath:unauthorized', onUnauthorized)
+  }, [account?.id])
   useEffect(() => {
     const id = account?.learner_id
     if (!id || viewingAdmin) { setAiUsage(null); setAiUsageError(''); return }

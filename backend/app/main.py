@@ -13,12 +13,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.middleware import register_api_middleware
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
 from app.database.session import engine, SessionLocal
+from app.services.admin_bootstrap import bootstrap_first_administrator
 from app.services.challenge_expiry import run_expiry_worker
 from app.services.exam_sessions import run_exam_expiry_worker
 from app.services.exam_dumps import run_guest_dump_delivery
@@ -29,7 +31,7 @@ configure_logging(settings.log_level)
 logger = logging.getLogger(__name__)
 
 
-async def _migrate_database(ready: asyncio.Event) -> None:
+async def _migrate_database() -> None:
     env = os.environ.copy()
     source_dir = str(Path(__file__).resolve().parents[1])
     env["PYTHONPATH"] = os.pathsep.join(filter(None, (source_dir, env.get("PYTHONPATH"))))
@@ -47,10 +49,31 @@ async def _migrate_database(ready: asyncio.Event) -> None:
             raise
         if status == 0:
             logger.info("Database migrations complete")
-            ready.set()
             return
         logger.warning("Database migration failed with exit status %s. Retrying in 5 seconds.", status)
         await asyncio.sleep(5)
+
+
+async def _prepare_database(ready: asyncio.Event) -> None:
+    if settings.database_auto_migrate:
+        await _migrate_database()
+    if settings.admin_bootstrap_enabled:
+        while True:
+            try:
+                created = await asyncio.to_thread(bootstrap_first_administrator)
+            except SQLAlchemyError as error:
+                sqlstate = getattr(getattr(error, "orig", None), "sqlstate", None)
+                logger.warning("Initial administrator setup failed (%s, SQLSTATE %s). Retrying in 5 seconds.",
+                               type(error).__name__, sqlstate)
+                await asyncio.sleep(5)
+            except ValueError as error:
+                logger.error("%s", error)
+                break
+            else:
+                if created:
+                    logger.info("Initial administrator created")
+                break
+    ready.set()
 
 
 @asynccontextmanager
@@ -58,8 +81,8 @@ async def lifespan(app: FastAPI):
     ready = asyncio.Event()
     app.state.database_schema_ready = ready
     workers = []
-    if settings.database_auto_migrate:
-        workers.append(asyncio.create_task(_migrate_database(ready)))
+    if settings.database_auto_migrate or settings.admin_bootstrap_enabled:
+        workers.append(asyncio.create_task(_prepare_database(ready)))
     else:
         ready.set()
 

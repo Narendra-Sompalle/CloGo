@@ -214,7 +214,9 @@ async function streamRequest(method: 'GET' | 'POST', path: string, body: unknown
   if (!receivedDone) throw new Error('The response stream ended before completion.')
 }
 
-async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
+type ApiRequestOptions = RequestInit & { notifyUnauthorized?: boolean }
+
+async function apiResponse(path: string, { notifyUnauthorized = true, ...init }: ApiRequestOptions = {}): Promise<Response> {
   let response: Response
   try {
     response = await fetch(`${API_BASE_URL}${path}`, { ...init, cache: init.cache ?? 'no-store', credentials: 'include', headers: { ...(init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...init.headers } })
@@ -257,13 +259,15 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
           ? 'Some fields need attention. Check the highlighted fields.' : baseMessage
       } else message = baseMessage
     } catch { /* Keep the HTTP status message for non-JSON errors. */ }
-    if (response.status === 401) window.dispatchEvent(new Event('cloudpath:unauthorized'))
+    if (response.status === 401 && notifyUnauthorized && !init.signal?.aborted && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('cloudpath:unauthorized'))
+    }
     throw new ApiError(message, response.status, fieldErrors, code)
   }
   return response
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, init: ApiRequestOptions = {}): Promise<T> {
   const response = await apiResponse(path, init)
   if (path !== '/health/ready' && typeof window !== 'undefined') window.dispatchEvent(new Event('cloudpath:api-connected'))
   if (response.status === 204) return undefined as T
@@ -276,6 +280,7 @@ export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blo
 
 const q = (values: ApiRecord) => { const params = new URLSearchParams(); Object.entries(values).forEach(([key, value]) => { if (value !== undefined && value !== null && value !== '') params.set(key, String(value)) }); const text = params.toString(); return text ? `?${text}` : '' }
 const v1 = '/api/v1'
+const currentAccount = (signal?: AbortSignal) => apiRequest<AccountUser>(`${v1}/auth/me`, { signal, notifyUnauthorized: false })
 
 export type PaymentPlan = { code: 'monthly' | 'yearly'; name: string; interval_months: number; amount_minor: number | null; currency: string; active: boolean }
 export type PaymentMode = 'test' | 'live'
@@ -305,7 +310,17 @@ export const api = {
     apiRequest<AuthResponse>(`${v1}/auth/signup/verify`, json('POST', { email, code })),
   resendSignupCode: (email: string) =>
     apiRequest<EmailSignupResponse>(`${v1}/auth/signup/resend`, json('POST', { email })),
-  login: (body: { email: string; password: string }) => apiRequest<AuthResponse>(`${v1}/auth/login`, json('POST', body)),
+  async login(body: { email: string; password: string }): Promise<AuthResponse> {
+    const result = await apiRequest<AuthResponse>(`${v1}/auth/login`, { ...json('POST', body), notifyUnauthorized: false })
+    const user = await currentAccount().catch(error => {
+      if (error instanceof ApiError && error.status === 401) return null
+      throw error
+    })
+    if (!user || user.id !== result.user.id) {
+      throw new ApiError('Your sign-in session could not be established. Please try again.', 401, {}, 'session_unavailable')
+    }
+    return { ...result, user }
+  },
   activateAdministrator: (body: { email: string; password: string; new_password: string }) =>
     apiRequest<AuthResponse>(`${v1}/auth/admin/activate`, json('POST', body)),
   acceptAdministratorInvitation: (token: string, new_password: string) =>
@@ -320,7 +335,7 @@ export const api = {
   authProviders: () => apiRequest<{ providers: SocialProvider[] }>(`${v1}/auth/providers`),
   finishGoogleSignup: (termsVersion: string) =>
     apiRequest<AuthResponse>(`${v1}/auth/oauth/google/signup`, json('POST', { accepted_terms: true, terms_version: termsVersion })),
-  me: (signal?: AbortSignal) => apiRequest<AccountUser>(`${v1}/auth/me`, { signal }),
+  me: currentAccount,
   logout: (signal?: AbortSignal) => apiRequest<void>(`${v1}/auth/logout`, { ...json('POST'), signal }),
   changePassword: (current_password: string, new_password: string) => apiRequest<{ revoked_sessions: number }>(`${v1}/auth/password`, json('POST', { current_password, new_password })),
   revokeOtherSessions: () => apiRequest<{ revoked_sessions: number }>(`${v1}/auth/sessions/revoke-others`, json('POST')),

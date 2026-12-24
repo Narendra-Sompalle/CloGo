@@ -90,6 +90,7 @@ class Settings(BaseSettings):
                 or (parts.scheme != "https" and parts.hostname not in {"localhost", "127.0.0.1", "::1"})):
             raise ValueError("OAuth URLs must be HTTPS origins (HTTP is allowed for localhost)")
         return value
+    admin_bootstrap_enabled: bool = False
     admin_email: str | None = None
     admin_password: str | None = None
     admin_display_name: str = "CloGo Administrator"

@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app import models as m
 from app.core.config import settings
 from app.database.session import SessionLocal
+from app.services.admin_bootstrap import add_administrator
 from app.services.auth import hash_password
 
 
@@ -17,10 +18,7 @@ def main():
     try:
         user = db.scalar(select(m.CloudpathUser).where(m.CloudpathUser.email.ilike(email)))
         if user is None:
-            user = m.CloudpathUser(email=email, password_hash=hash_password(password), is_admin=True)
-            db.add(user)
-            db.flush()
-            db.add(m.Learner(user_id=user.id, display_name=display_name))
+            add_administrator(db, email, password, display_name)
         else:
             user.is_admin = True
             user.password_hash = hash_password(password)
