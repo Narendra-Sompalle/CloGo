@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ComponentType, type MouseEvent, type RefObject } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Code2, MessageCircle, Plus, Search, ThumbsUp, Trophy, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type RefObject } from 'react'
+import { ArrowLeft, ArrowRight, BookOpen, Code2, Menu, MessageCircle, Plus, Search, ThumbsUp, Trophy, X } from 'lucide-react'
 import { apiRequest, profileAvatarUrl } from './api'
 import CourseImage from './CourseImage'
 import './public-landing.css'
@@ -73,15 +73,47 @@ export default function PublicLanding({ section, questionId = '', previewCourseI
   const [answerSort, setAnswerSort] = useState<'votes' | 'newest'>('votes')
   const [error, setError] = useState('')
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | null>(initialAuth)
+  const [navOpen, setNavOpen] = useState(false)
+  const headerRef = useRef<HTMLElement>(null)
+  const navToggleRef = useRef<HTMLButtonElement>(null)
   const dismissAuth = () => { setAuthMode(null); onCloseAuth() }
-  const openSignIn = () => setAuthMode('signin')
-  const openRegister = () => setAuthMode('signup')
+  const openAuth = (mode: 'signin' | 'signup') => {
+    setNavOpen(false)
+    setAuthMode(mode)
+  }
+  const openSignIn = () => openAuth('signin')
+  const openRegister = () => openAuth('signup')
   const followPageLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     event.preventDefault()
+    setNavOpen(false)
     onPageNavigate(event.currentTarget.pathname)
   }
-  useEffect(() => { if (initialAuth) setAuthMode(initialAuth) }, [initialAuth])
+  useEffect(() => {
+    if (!initialAuth) return
+    setNavOpen(false)
+    setAuthMode(initialAuth)
+  }, [initialAuth])
+  useEffect(() => {
+    if (!navOpen) return
+    const closeNav = () => setNavOpen(false)
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !headerRef.current?.contains(event.target)) closeNav()
+    }
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      closeNav()
+      navToggleRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', dismissOutside)
+    document.addEventListener('keydown', dismissOnEscape)
+    window.addEventListener('popstate', closeNav)
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside)
+      document.removeEventListener('keydown', dismissOnEscape)
+      window.removeEventListener('popstate', closeNav)
+    }
+  }, [navOpen])
   useEffect(() => {
     if (!authMode) return
     const previousOverflow = document.body.style.overflow
@@ -157,8 +189,12 @@ export default function PublicLanding({ section, questionId = '', previewCourseI
   const practice = section === 'practice'
   const activeSection = section === 'home' ? 'learn' : section
   return <div className={`public-site${practice ? ' adventure-app' : ''}${practice && examFocused ? ' adv-exam-focused' : ''}`}>
-    {!examFocused && <header className="public-header"><a className="public-brand" href="/" onClick={followPageLink}><span className="public-brand-icon clogo-mark-tile"><CloGoMark/></span>CloGo</a>
-      <nav className="adv-primary-nav" aria-label="Main navigation">
+    {!examFocused && <header ref={headerRef} className="public-header"><a className="public-brand" href="/" onClick={followPageLink}><span className="public-brand-icon clogo-mark-tile"><CloGoMark/></span>CloGo</a>
+      <button ref={navToggleRef} className="public-nav-toggle" type="button" aria-label="Main navigation menu"
+        aria-controls="public-primary-nav" aria-expanded={navOpen} onClick={() => setNavOpen(open => !open)}>
+        {navOpen ? <X size={22} aria-hidden="true"/> : <Menu size={22} aria-hidden="true"/>}
+      </button>
+      <nav id="public-primary-nav" className="adv-primary-nav" aria-label="Main navigation" data-open={navOpen}>
         {publicDestinations.map(({ id, label, publicPath, publicSection }) => {
           const active = activeSection === publicSection
           return <a key={id} href={publicPath} onClick={followPageLink}

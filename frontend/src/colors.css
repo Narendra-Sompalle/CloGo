@@ -322,6 +322,7 @@ body, .adventure-app, .login-page, .admin-shell {
   border-bottom: 1px solid var(--color-border);
   box-shadow: none;
 }
+.public-nav-toggle { display: none; }
 .adventure-app .adv-menu-toggle {
   display: inline-flex;
   color: var(--color-secondary);
@@ -395,9 +396,66 @@ body, .adventure-app, .login-page, .admin-shell {
   .public-site .public-auth { margin-left: auto; }
 }
 @media (max-width: 700px) {
+  .public-site .public-header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 6px 12px;
+  }
   .public-site .public-brand { font-size: 20px; }
   .public-site .public-brand-icon { width: 32px; height: 32px; }
-  .public-site .adv-primary-nav-link { min-height: 38px; }
+  .public-site .public-auth {
+    flex: 0 0 auto;
+    gap: 6px;
+    margin-left: 0;
+  }
+  .public-site .public-auth button {
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: 0.875rem;
+  }
+  .public-nav-toggle {
+    display: grid;
+    flex: 0 0 44px;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: auto;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    cursor: pointer;
+  }
+  .public-nav-toggle[aria-expanded="true"] { background: var(--color-surface-muted); }
+  .public-site .public-header .adv-primary-nav {
+    position: absolute;
+    inset: 100% 0 auto;
+    display: none;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 4px;
+    max-height: calc(100dvh - 64px);
+    padding: 8px 12px 12px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface);
+    box-shadow: 0 12px 20px rgba(23, 37, 63, 0.12);
+  }
+  .public-site .public-header .adv-primary-nav[data-open="true"] { display: flex; }
+  .public-site .public-header .adv-primary-nav-link {
+    justify-content: flex-start;
+    padding-inline: 12px;
+    border-radius: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .public-site .public-header { gap: 6px; padding-inline: 8px; }
+  .public-site .public-brand { gap: 5px; font-size: 18px; }
+  .public-site .public-brand-icon { width: 26px; height: 26px; }
+  .public-site .public-auth { gap: 4px; }
+  .public-site .public-auth button { padding-inline: 7px; }
 }
 .adventure-app .adv-header-stats {
   position: relative;
